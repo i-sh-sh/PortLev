@@ -1,0 +1,25 @@
+# Environment secrets (NEVER commit .env!)
+.env
+.env.local
+.env.*.local
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# Python / Backend
+__pycache__/
+*.py[cod]
+backend/__pycache__/
+backend/.venv/
+.venv/
+venv/
+.pytest_cache/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
