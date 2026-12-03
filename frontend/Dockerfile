@@ -2,4 +2,10 @@ FROM node:22-alpine
 
 WORKDIR /app
 
-CMD ["echo", "PortLev frontend container ready"]
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+
+EXPOSE 5173
+CMD ["npm", "run", "dev"]
