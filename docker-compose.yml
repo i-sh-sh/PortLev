@@ -2,15 +2,27 @@ services:
   backend:
     build:
       context: ./backend
-      dockerfile: Dockerfile
     container_name: portlev-backend
     env_file:
       - .env
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/firebase-service-account.json
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+      - ./secrets:/secrets:ro
 
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
     container_name: portlev-frontend
+    env_file:
+      - .env
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
     depends_on:
       - backend

@@ -1,0 +1,10 @@
+:root {
+  font-family: system-ui, 'Segoe UI', Arial, sans-serif;
+  color: #1f2328;
+  background: #f6f8fa;
+}
+body { margin: 0; }
+main { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+nav { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 24px; }
+nav a { color: #0969da; text-decoration: none; }
+.placeholder { border: 2px dashed #d0d7de; border-radius: 8px; padding: 16px; background: #fff; }

@@ -23,3 +23,8 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Firebase service-account keys (NEVER commit!)
+secrets/
+*serviceAccount*.json
+*service-account*.json
