@@ -6,7 +6,7 @@ from app import config
 from app.firebase import get_current_user
 from app.routers import auth, dashboard, moodle
 
-app = FastAPI(title="PortLev API")
+app = FastAPI(title="PortLev API", version="0.2.0")  # keep in sync with CHANGELOG.md
 
 app.add_middleware(
     CORSMiddleware,

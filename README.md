@@ -31,9 +31,23 @@ mkdir secrets                    # שמים כאן את firebase-service-account
 docker compose up --build
 ```
 
-- Frontend: http://localhost:5173. מסך הפתיחה מציג "מצב השרת: מחובר" כשהכל עובד.
+- Frontend: http://localhost:5173. נפתח מסך הכניסה. אחרי התחברות, בתחתית סרגל הצד מופיע "שרת: מחובר" כשהכל עובד.
 - Backend: http://localhost:8000/api/health, ותיעוד ה-API ב-http://localhost:8000/docs
 - בדיקות backend: `docker compose exec backend pytest`
+
+### משתמש בדיקה
+
+עד שההרשמה (#92) מוכנה, אפשר להתחבר עם משתמש הבדיקה שקיים ב-Firebase Auth:
+
+| שדה | ערך |
+| --- | --- |
+| דוא"ל | `test-login@portlev.test` |
+| סיסמה | `onqMhks6Co0jTDho` |
+| uid | `byfyRHrU0oWZu9IMADHWD8Ck8Xl2` |
+| שם תצוגה | משתמש בדיקה |
+
+- המשתמש מיועד לבדיקות בלבד. אין לו פרופיל ב-Firestore (`hasProfile: false`) ואין לו נתונים אישיים.
+- **הריפו ציבורי**, ולכן כל מי שרואה את הקובץ הזה יכול להתחבר עם המשתמש הזה. לא שומרים תחתיו מידע אמיתי, ומוחקים אותו לפני שהמערכת עולה לאוויר.
 
 ## מבנה הפרויקט ובעלות
 
@@ -53,9 +67,11 @@ PortLev/
 │   └── tests/                 # בדיקות pytest, כל אחד לתחום שלו
 ├── frontend/
 │   └── src/
-│       ├── App.svelte         # משותף: מסך פתיחה וניווט
-│       ├── lib/api.js         # משותף: קריאות ל-backend
+│       ├── App.svelte         # משותף: ניתוב והפניה למסך הכניסה
+│       ├── components/        # משותף: מסגרת הכניסה/הרשמה, סרגל הצד, אייקונים
+│       ├── lib/api.js         # משותף: קריאות ל-backend (עם טוקן ההתחברות)
 │       ├── lib/firebase.js    # עמית
+│       ├── lib/session.svelte.js  # עמית: מי מחובר, כניסה והתנתקות
 │       └── pages/
 │           ├── Register.svelte       # ישראל
 │           ├── Login.svelte          # עמית
