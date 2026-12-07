@@ -52,6 +52,18 @@ export async function login(email, password) {
   }
 }
 
+export async function register(name, email, password) {
+  await authReady;
+  const cleanName = name.trim();
+  const cleanEmail = email.trim().toLowerCase();
+  await apiPost('/api/auth/register', {
+    name: cleanName,
+    email: cleanEmail,
+    password,
+  });
+  return login(cleanEmail, password);
+}
+
 export async function logout() {
   try {
     // Revoke the tokens on the server first, so a copied token stops working.
