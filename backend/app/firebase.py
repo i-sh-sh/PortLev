@@ -86,3 +86,18 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 def revoke_sessions(uid: str) -> None:
     """Invalidate every token the user has, on every device (#95 logout)."""
     auth.revoke_refresh_tokens(uid, app=get_app())
+
+
+def create_auth_user(email: str, password: str, display_name: str):
+    """Create a new user in Firebase Authentication (#92 register)."""
+    return auth.create_user(
+        email=email,
+        password=password,
+        display_name=display_name,
+        app=get_app(),
+    )
+
+
+def delete_auth_user(uid: str) -> None:
+    """Delete a Firebase Auth user (used to roll back if profile creation fails)."""
+    auth.delete_user(uid, app=get_app())
