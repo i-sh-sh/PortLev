@@ -1,24 +1,30 @@
-<!-- Start screen + simple hash routing. Feature pages live in src/pages/. -->
+<!-- Simple hash routing. Feature pages live in src/pages/, frames in src/components/. -->
 <script>
   import { onMount } from 'svelte';
   import { apiGet } from './lib/api.js';
+  import { session } from './lib/session.svelte.js';
+  import Shell from './components/Shell.svelte';
   import Register from './pages/Register.svelte';
   import Login from './pages/Login.svelte';
   import MoodleConnect from './pages/MoodleConnect.svelte';
   import Dashboard from './pages/Dashboard.svelte';
 
-  const pages = {
-    '#/register': Register,
+  // Public screens: full-page, no sidebar.
+  const publicPages = {
     '#/login': Login,
-    '#/moodle': MoodleConnect,
-    '#/dashboard': Dashboard,
+    '#/register': Register,
+  };
+  // Internal pages: inside the sidebar frame, and only for a logged-in user (#93).
+  const internalPages = {
+    '#/dashboard': { page: Dashboard, title: 'לוח הבקרה' },
+    '#/moodle': { page: MoodleConnect, title: 'חיבור ל-Moodle' },
   };
 
-  let hash = $state(window.location.hash);
+  let hash = $state(window.location.hash || '#/');
   let backend = $state('בודק...');
 
   onMount(async () => {
-    window.addEventListener('hashchange', () => (hash = window.location.hash));
+    window.addEventListener('hashchange', () => (hash = window.location.hash || '#/'));
     try {
       const res = await apiGet('/api/health');
       backend = res.status === 'ok' ? 'מחובר' : 'תקלה';
@@ -27,22 +33,34 @@
     }
   });
 
-  let Page = $derived(pages[hash]);
+  // Where each address should really go, once we know if someone is logged in.
+  // Logged-out visitors, including after logout and the Back button (#95), go to login;
+  // logged-in users skip the login screen.
+  let target = $derived.by(() => {
+    if (!session.ready) return null;
+    if (publicPages[hash]) return session.user && hash === '#/login' ? '#/dashboard' : hash;
+    if (internalPages[hash]) return session.user ? hash : '#/login';
+    return session.user ? '#/dashboard' : '#/login';
+  });
+
+  $effect(() => {
+    if (target && target !== hash) window.location.replace(target);
+  });
+
+  let internal = $derived(target === hash ? internalPages[hash] : null);
+  let PublicPage = $derived(target === hash ? publicPages[hash] : null);
 </script>
 
-<main>
-  <h1>PortLev</h1>
-  <nav>
-    <a href="#/">ראשי</a>
-    <a href="#/register">הרשמה</a>
-    <a href="#/login">כניסה</a>
-    <a href="#/moodle">חיבור למודל</a>
-    <a href="#/dashboard">לוח בקרה</a>
-  </nav>
+{#if internal}
+  <Shell {hash} {backend} title={internal.title}>
+    <internal.page />
+  </Shell>
+{:else if PublicPage}
+  <PublicPage />
+{:else}
+  <div class="loading" aria-live="polite">טוען...</div>
+{/if}
 
-  {#if Page}
-    <Page />
-  {:else}
-    <p>מצב השרת: <strong>{backend}</strong></p>
-  {/if}
-</main>
+<style>
+  .loading { min-height: 100vh; display: grid; place-items: center; color: var(--muted); }
+</style>
