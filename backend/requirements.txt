@@ -1,3 +1,5 @@
 fastapi==0.165.0
 uvicorn[standard]==0.55.0
 firebase-admin==7.8.0
+# Encryption deferred to the next task.
+# cryptography==51.0.1

@@ -10,7 +10,6 @@
 | name | string | |
 | email | string | אימייל אקדמי, ייחודי (#94) |
 | createdAt | timestamp | |
-| moodleUrl | string | כתובת אתר המודל של המוסד. ריק עד חיבור למודל |
 | moodleToken | string | טוקן ה-API האישי למודל (#65, #76). **נשמר רק בצד השרת**, ראו הכללים למטה. ריק עד חיבור למודל |
 | moodleConnectedAt | timestamp | מתי נשמר הטוקן |
 | moodleTokenExpiredAt | timestamp \| null | מתי המודל דחה את הטוקן השמור (#66). הסנכרון של אוראל ממלא אותו כשהמודל מחזיר שהטוקן לא תקין, וחיבור מחדש מאפס אותו ל-null. כשהוא מלא, מוצג למשתמש באנר "החיבור למודל פג" |
@@ -25,7 +24,7 @@
 
 ## moodleConnections (אחראים: אוראל + יהונתן, #76)
 
-הוחלט (בקבוצה, 03.12) לשמור את הטוקן ישירות במסמך `users/{uid}`, בשדות `moodleUrl` ו-`moodleToken` למעלה, ולא באוסף נפרד.
+Moodle credentials remain under `users/{uid}` in `moodleToken`. The shared Moodle endpoint is configured in `backend/app/moodle_client.py`; no URL is stored per user. Legacy `moodleUrl` fields are removed on reconnect or disconnect.
 
 ## courses (אחראים: אוראל + יהונתן, #69)
 
