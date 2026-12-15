@@ -5,6 +5,7 @@ the Moodle request and returns only the verified Moodle user ID. Upstream error
 messages are replaced with fixed messages before reaching the router.
 """
 import json
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,9 +29,10 @@ class MoodleConnectionError(Exception):
     and 504 means the request timed out.
     """
 
-    def __init__(self, status_code: int, message: str):
+    def __init__(self, status_code: int, message: str, *, retryable: bool = False):
         super().__init__(message)
         self.status_code = status_code
+        self.retryable = retryable
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -77,6 +79,20 @@ def _build_site_info_request(token: str) -> urllib.request.Request:
 
 
 def _send_request(request: urllib.request.Request) -> bytes:
+    """Retry only transient transport failures for these read-only API calls.
+
+    JCT intermittently closes TLS connections before replying. Rebuild the
+    connection on each attempt; rejected tokens and certificate errors are final.
+    """
+    for attempt in range(3):
+        try:
+            return _send_request_once(request)
+        except MoodleConnectionError as exc:
+            if not exc.retryable or attempt == 2:
+                raise
+
+
+def _send_request_once(request: urllib.request.Request) -> bytes:
     """Read a bounded response and translate network failures into safe errors."""
     opener = urllib.request.build_opener(NoRedirect())
     try:
@@ -91,14 +107,18 @@ def _send_request(request: urllib.request.Request) -> bytes:
             raise MoodleConnectionError(400, "מודל דחה את החיבור. בדקו את הטוקן וההרשאות") from None
         raise MoodleConnectionError(502, "לא ניתן להשלים את הבדיקה מול מודל") from None
     except TimeoutError:
-        raise MoodleConnectionError(504, "תם זמן ההמתנה לתשובת מודל") from None
+        raise MoodleConnectionError(504, "תם זמן ההמתנה לתשובת מודל", retryable=True) from None
     except urllib.error.URLError as exc:
         # urllib can wrap a socket timeout inside a URLError.
         if isinstance(exc.reason, TimeoutError):
-            raise MoodleConnectionError(504, "תם זמן ההמתנה לתשובת מודל") from None
-        raise MoodleConnectionError(502, "לא ניתן להתחבר לשרת מודל") from None
-    except OSError:
-        raise MoodleConnectionError(502, "התקשורת עם מודל נכשלה") from None
+            raise MoodleConnectionError(504, "תם זמן ההמתנה לתשובת מודל", retryable=True) from None
+        if isinstance(exc.reason, ssl.SSLCertVerificationError):
+            raise MoodleConnectionError(502, "לא ניתן לאמת את תעודת האבטחה של שרת Moodle") from None
+        transient = isinstance(exc.reason, (ssl.SSLEOFError, ConnectionError))
+        raise MoodleConnectionError(502, "לא ניתן להתחבר לשרת מודל", retryable=transient) from None
+    except OSError as exc:
+        transient = isinstance(exc, (ssl.SSLEOFError, ConnectionError))
+        raise MoodleConnectionError(502, "התקשורת עם מודל נכשלה", retryable=transient) from None
 
 
 def _parse_site_info(response_body: bytes) -> dict:

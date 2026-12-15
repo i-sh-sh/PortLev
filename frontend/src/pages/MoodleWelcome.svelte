@@ -6,7 +6,7 @@
   import Icon from '../components/Icon.svelte';
 
   const gains = [
-    { icon: 'school', text: 'הקורסים של הסמסטר נכנסים לבד' },
+    { icon: 'school', text: 'בוחרים אילו קורסים לייבא' },
     { icon: 'tasks', text: 'מטלות ומועדי הגשה, בלי להקליד ידנית' },
     { icon: 'lock', text: 'קריאה בלבד: PortLev לא משנה כלום במודל' },
   ];

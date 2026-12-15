@@ -2,6 +2,7 @@
 <!-- Layout from the prototype. The numbers and lists are empty until assignments are
      imported from Moodle (docs/firestore-schema.md, "assignments"). -->
 <script>
+  import MoodleAssignments from '../components/MoodleAssignments.svelte';
   import Icon from '../components/Icon.svelte';
   import { session } from '../lib/session.svelte.js';
 
@@ -34,6 +35,7 @@
   </article>
 </section>
 
+<MoodleAssignments />
 <section class="panels">
   <article class="card panel">
     <header><h2>המערכת להיום</h2><span class="soon">בקרוב</span></header>
