@@ -64,6 +64,23 @@ isolation through verified identity, replacement, rejected tokens, storage
 failures, disconnect, missing credentials and response redaction.
 Encryption-specific tests are commented out and are not currently run.
 
+## Credential redaction
+
+Moodle tokens and mobile links are submitted in the JSON request body, never in
+the API URL. The Moodle request also sends its token in a POST body. Neither
+path logs those bodies. Do not enable request-body logging in proxies, debug
+middleware or monitoring integrations.
+
+Moodle routes replace FastAPI validation errors with a fixed 422 message: the
+default validator can otherwise echo a credential embedded in an invalid nested
+input. Upstream Moodle and storage exceptions are translated into fixed messages.
+Tests capture logs for successful links, invalid nested inputs and malformed
+JSON, and verify that credentials do not appear in responses or captured logs.
+
+Browser developer tools can still display requests submitted by that browser.
+Firestore currently contains plaintext by explicit project decision; response
+redaction does not change storage encryption or database access rules.
+
 Still required: real Firestore write/read and restart checks, two-user isolation,
 disconnect, confirmation of deployed rules, and review. Plaintext is intentional
 for this stage; encryption and the additional ciphertext owner binding belong

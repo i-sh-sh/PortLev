@@ -10,19 +10,41 @@ import base64
 import binascii
 from urllib.parse import unquote
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, SecretStr
 
 from app.firebase import CurrentUser
 from app.moodle_client import MoodleConnectionError, check_moodle_token
 from app.moodle_token_store import MoodleTokenStoreError, delete_moodle_token, save_moodle_token
 
-router = APIRouter(prefix="/api/moodle", tags=["moodle"])
-
 MAX_TOKEN_LENGTH = 512
 MAX_MOBILE_LINK_LENGTH = 4096
 MOBILE_TOKEN_PREFIX = "moodlemobile://token="
 NO_STORE_HEADERS = {"Cache-Control": "no-store"}
+
+
+class _MoodleRoute(APIRoute):
+    """Do not echo credential-bearing inputs in FastAPI validation errors."""
+
+    def get_route_handler(self):
+        original_handler = super().get_route_handler()
+
+        async def safe_handler(request: Request) -> Response:
+            try:
+                return await original_handler(request)
+            except RequestValidationError:
+                # Default validation errors can include raw nested inputs.
+                # Never log the exception, its body, or its error details.
+                raise HTTPException(
+                    422, "קלט החיבור למודל אינו תקין", headers=NO_STORE_HEADERS
+                ) from None
+
+        return safe_handler
+
+
+router = APIRouter(prefix="/api/moodle", tags=["moodle"], route_class=_MoodleRoute)
 
 
 class ConnectRequest(BaseModel):
