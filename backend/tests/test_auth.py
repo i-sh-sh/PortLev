@@ -53,7 +53,7 @@ class FakeDb:
 def fake_firebase(monkeypatch):
     revoked = []
 
-    def verify(token, app=None, check_revoked=False):
+    def verify(token, app=None, check_revoked=False, clock_skew_seconds=0):
         assert check_revoked, "tokens must be checked for revocation (#95)"
         if token == GOOD:
             return {"uid": "u1", "email": "student@g.jct.ac.il"}
