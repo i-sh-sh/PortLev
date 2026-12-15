@@ -1,5 +1,6 @@
 """AB#207: exercise the authenticated token-check API without calling Moodle."""
 import base64
+import logging
 from urllib.parse import quote
 
 import pytest
@@ -145,3 +146,51 @@ def test_invalid_mobile_links_never_reach_moodle_or_storage(link, logged_in, mon
     assert "secret" not in result.text
     check.assert_not_called()
     saved_tokens.assert_not_called()
+
+
+@pytest.mark.parametrize("body", [
+    {"token": {"value": "TESTCREDENTIALMARKER"}},
+    {"token": ["TESTCREDENTIALMARKER"]},
+    {"token": None, "extra": "TESTCREDENTIALMARKER"},
+    {"extra": "TESTCREDENTIALMARKER"},
+    ["TESTCREDENTIALMARKER"],
+])
+def test_validation_errors_do_not_echo_or_log_credentials(
+    body, logged_in, monkeypatch, saved_tokens, caplog
+):
+    caplog.set_level(logging.DEBUG)
+    check = Mock()
+    monkeypatch.setattr(moodle, "check_moodle_token", check)
+    result = client.post("/api/moodle/connect", json=body, headers=logged_in)
+    assert result.status_code == 422
+    assert result.headers["cache-control"] == "no-store"
+    assert "TESTCREDENTIALMARKER" not in result.text
+    assert "TESTCREDENTIALMARKER" not in caplog.text
+    assert "input" not in result.json()
+    check.assert_not_called()
+    saved_tokens.assert_not_called()
+
+
+def test_malformed_json_does_not_echo_or_log_credentials(logged_in, caplog):
+    caplog.set_level(logging.DEBUG)
+    result = client.post(
+        "/api/moodle/connect",
+        content='{"token":"TESTCREDENTIALMARKER",}',
+        headers={**logged_in, "Content-Type": "application/json"},
+    )
+    assert result.status_code == 422
+    assert "TESTCREDENTIALMARKER" not in result.text
+    assert "TESTCREDENTIALMARKER" not in caplog.text
+
+
+def test_success_does_not_log_mobile_link_or_extracted_secrets(
+    logged_in, monkeypatch, saved_tokens, caplog
+):
+    caplog.set_level(logging.DEBUG)
+    link = mobile_link("site:::TESTCREDENTIALMARKER:::TESTPRIVATESECRET")
+    monkeypatch.setattr(moodle, "check_moodle_token", lambda token: 123)
+    result = client.post("/api/moodle/connect", json={"token": link}, headers=logged_in)
+    assert result.status_code == 200
+    for secret in (link, "TESTCREDENTIALMARKER", "TESTPRIVATESECRET", "firebase-token"):
+        assert secret not in result.text
+        assert secret not in caplog.text

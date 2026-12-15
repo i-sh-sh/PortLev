@@ -165,12 +165,13 @@ def test_rejected_token_keeps_previous_connection(database, monkeypatch):
     assert database["alice"] == previous
 
 
-def test_database_failure_does_not_report_success(database, monkeypatch):
+def test_database_failure_does_not_report_success(database, monkeypatch, caplog):
     monkeypatch.setattr(moodle, "check_moodle_token", lambda token: 123)
     monkeypatch.setattr(store, "get_db", Mock(side_effect=RuntimeError("secret database details")))
     result = connect("secret")
     assert result.status_code == 503
     assert "secret" not in result.text
+    assert "secret database details" not in caplog.text
     assert result.headers["cache-control"] == "no-store"
 
 
