@@ -1,4 +1,7 @@
 """AB#207: exercise the authenticated token-check API without calling Moodle."""
+import base64
+from urllib.parse import quote
+
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -88,3 +91,57 @@ def test_connect_reports_sanitized_failure(code, logged_in, monkeypatch, saved_t
 def test_token_model_masks_value():
     """Representing the request model must mask the token."""
     assert "secret" not in repr(moodle.ConnectRequest(token="secret"))
+
+
+def mobile_link(payload):
+    """Build a synthetic link without using any real credential."""
+    return moodle.MOBILE_TOKEN_PREFIX + base64.b64encode(payload.encode()).decode()
+
+
+@pytest.mark.parametrize("private_token", [None, "private-secret"])
+@pytest.mark.parametrize("url_encoded", [False, True])
+def test_connect_accepts_mobile_link(logged_in, monkeypatch, saved_tokens, private_token, url_encoded):
+    payload = "site-signature:::secret"
+    if private_token is not None:
+        payload += ":::" + private_token
+    link = mobile_link(payload)
+    if url_encoded:
+        link = moodle.MOBILE_TOKEN_PREFIX + quote(link[len(moodle.MOBILE_TOKEN_PREFIX):], safe="")
+    check = Mock(return_value=123)
+    monkeypatch.setattr(moodle, "check_moodle_token", check)
+
+    result = client.post("/api/moodle/connect", json={"token": "  " + link + "  "}, headers=logged_in)
+
+    assert result.status_code == 200
+    assert result.json() is True
+    check.assert_called_once_with("secret")
+    saved_user, saved_token = saved_tokens.call_args.args
+    assert saved_user.uid == "u1"
+    assert saved_token.get_secret_value() == "secret"
+    assert "secret" not in result.text
+    assert "private-secret" not in result.text
+
+
+@pytest.mark.parametrize("link", [
+    moodle.MOBILE_TOKEN_PREFIX,
+    moodle.MOBILE_TOKEN_PREFIX + "not!base64",
+    moodle.MOBILE_TOKEN_PREFIX + "%FF",
+    moodle.MOBILE_TOKEN_PREFIX + "////",
+    moodle.MOBILE_TOKEN_PREFIX + "A" * 4096,
+    mobile_link("missing-delimiter"),
+    mobile_link(":::secret"),
+    mobile_link("site:::"),
+    mobile_link("site:::secret:::private:::unexpected"),
+    mobile_link("site:::bad token"),
+    mobile_link("site:::" + "x" * 513),
+])
+def test_invalid_mobile_links_never_reach_moodle_or_storage(link, logged_in, monkeypatch, saved_tokens):
+    check = Mock()
+    monkeypatch.setattr(moodle, "check_moodle_token", check)
+    result = client.post("/api/moodle/connect", json={"token": link}, headers=logged_in)
+    assert result.status_code == 422
+    assert result.headers["cache-control"] == "no-store"
+    assert link not in result.text
+    assert "secret" not in result.text
+    check.assert_not_called()
+    saved_tokens.assert_not_called()

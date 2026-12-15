@@ -160,7 +160,6 @@ def register(payload: RegisterRequest):
         "name": clean_name,
         "email": clean_email,
         "createdAt": firestore.SERVER_TIMESTAMP,
-        "moodleUrl": "",
         "moodleToken": "",
         "moodleConnectedAt": None,
         "lastSyncAt": None,

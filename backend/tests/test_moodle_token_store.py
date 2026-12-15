@@ -1,9 +1,9 @@
-"""AB#219: real encryption with in-memory Firestore and Firebase substitutes."""
+"""AB#219: plaintext storage with in-memory Firestore and Firebase substitutes."""
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from cryptography.fernet import Fernet
+# from cryptography.fernet import Fernet  # Deferred encryption tests below.
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from google.api_core.exceptions import NotFound
@@ -29,7 +29,12 @@ class MemoryDocument:
 
     def set(self, fields, merge):
         assert merge is True
-        self.documents.setdefault(self.uid, {}).update(fields)
+        profile = self.documents.setdefault(self.uid, {})
+        for name, value in fields.items():
+            if value is firestore.DELETE_FIELD:
+                profile.pop(name, None)
+            else:
+                profile[name] = value
 
     def get(self):
         fields = self.documents.get(self.uid)
@@ -49,7 +54,7 @@ def database(monkeypatch):
     db = Mock()
     db.collection.return_value.document.side_effect = lambda uid: MemoryDocument(documents, uid)
     monkeypatch.setattr(store, "get_db", lambda: db)
-    monkeypatch.setenv(store.KEY_ENVIRONMENT_VARIABLE, Fernet.generate_key().decode("ascii"))
+    # monkeypatch.setenv(store.KEY_ENVIRONMENT_VARIABLE, Fernet.generate_key().decode("ascii"))
 
     def verify(token):
         if token == "alice-login":
@@ -67,10 +72,11 @@ def connect(token, login="alice-login", **extra_fields):
                        headers={"Authorization": f"Bearer {login}"})
 
 
-def test_round_trip_is_encrypted_and_preserves_profile(database):
+def test_plaintext_round_trip_preserves_profile(database):
     store.save_moodle_token(ALICE, SecretStr("alice-secret"))
     profile = database["alice"]
-    assert "alice-secret" not in repr(profile)
+    assert profile["moodleToken"] == "alice-secret"
+    assert "moodleUrl" not in profile
     assert profile["name"] == "Alice"
     assert profile["moodleConnectedAt"] is firestore.SERVER_TIMESTAMP
     assert store.load_moodle_token(ALICE).get_secret_value() == "alice-secret"
@@ -84,45 +90,56 @@ def test_two_users_can_load_only_their_own_tokens(database):
     assert store.load_moodle_token(BOB).get_secret_value() == "bob-secret"
 
 
-def test_copied_ciphertext_is_rejected_for_a_different_owner(database):
-    store.save_moodle_token(ALICE, SecretStr("alice-secret"))
-    database["bob"] = dict(database["alice"])
-    with pytest.raises(store.MoodleTokenStoreError) as error:
-        store.load_moodle_token(BOB)
-    assert error.value.status_code == 503
-    assert "alice-secret" not in str(error.value)
+# def test_copied_ciphertext_is_rejected_for_a_different_owner(database):
+#     store.save_moodle_token(ALICE, SecretStr("alice-secret"))
+#     database["bob"] = dict(database["alice"])
+#     with pytest.raises(store.MoodleTokenStoreError) as error:
+#         store.load_moodle_token(BOB)
+#     assert error.value.status_code == 503
+#     assert "alice-secret" not in str(error.value)
 
 
-@pytest.mark.parametrize("key", [None, "invalid-key"])
-def test_missing_or_invalid_key_prevents_writes(database, monkeypatch, key):
-    if key is None:
-        monkeypatch.delenv(store.KEY_ENVIRONMENT_VARIABLE)
-    else:
-        monkeypatch.setenv(store.KEY_ENVIRONMENT_VARIABLE, key)
-    with pytest.raises(store.MoodleTokenStoreError):
-        store.save_moodle_token(ALICE, SecretStr("secret"))
-    assert "moodleToken" not in database["alice"]
+# @pytest.mark.parametrize("key", [None, "invalid-key"])
+# def test_missing_or_invalid_key_prevents_writes(database, monkeypatch, key):
+#     if key is None:
+#         monkeypatch.delenv(store.KEY_ENVIRONMENT_VARIABLE)
+#     else:
+#         monkeypatch.setenv(store.KEY_ENVIRONMENT_VARIABLE, key)
+#     with pytest.raises(store.MoodleTokenStoreError):
+#         store.save_moodle_token(ALICE, SecretStr("secret"))
+#     assert "moodleToken" not in database["alice"]
 
 
-@pytest.mark.parametrize("stored_value", ["plaintext-legacy-token", 123, [], "tampered"])
-def test_unreadable_tokens_fail_closed(database, stored_value):
-    database["alice"]["moodleToken"] = stored_value
-    with pytest.raises(store.MoodleTokenStoreError) as error:
-        store.load_moodle_token(ALICE)
-    assert error.value.status_code == 503
+# @pytest.mark.parametrize("stored_value", ["plaintext-legacy-token", 123, [], "tampered"])
+# def test_unreadable_tokens_fail_closed(database, stored_value):
+#     database["alice"]["moodleToken"] = stored_value
+#     with pytest.raises(store.MoodleTokenStoreError) as error:
+#         store.load_moodle_token(ALICE)
+#     assert error.value.status_code == 503
 
 
-def test_wrong_key_requires_reconnection(database, monkeypatch):
-    store.save_moodle_token(ALICE, SecretStr("secret"))
-    monkeypatch.setenv(store.KEY_ENVIRONMENT_VARIABLE, Fernet.generate_key().decode("ascii"))
-    with pytest.raises(store.MoodleTokenStoreError):
-        store.load_moodle_token(ALICE)
+# def test_wrong_key_requires_reconnection(database, monkeypatch):
+#     store.save_moodle_token(ALICE, SecretStr("secret"))
+#     # monkeypatch.setenv(store.KEY_ENVIRONMENT_VARIABLE, Fernet.generate_key().decode("ascii"))
+#     with pytest.raises(store.MoodleTokenStoreError):
+#         store.load_moodle_token(ALICE)
 
 
-def test_missing_connection_needs_connect(database):
+@pytest.mark.parametrize("token", [None, ""])
+def test_missing_connection_needs_connect(database, token):
+    database["bob"] = {"moodleToken": token}
     with pytest.raises(store.MoodleTokenStoreError) as error:
         store.load_moodle_token(BOB)
     assert error.value.status_code == 409
+
+
+def test_reconnect_clears_expired_status(database):
+    database["alice"]["moodleTokenExpiredAt"] = "previous-expiry"
+    database["alice"]["moodleUrl"] = "https://old.example.test"
+    store.save_moodle_token(ALICE, SecretStr("new-token"))
+    assert "moodleTokenExpiredAt" not in database["alice"]
+    assert "moodleUrl" not in database["alice"]
+    assert store.load_moodle_token(ALICE).get_secret_value() == "new-token"
 
 
 def test_api_uses_verified_uid_and_replaces_only_its_token(database, monkeypatch):
@@ -185,3 +202,17 @@ def test_auth_profile_never_exposes_saved_credentials(database, monkeypatch):
     assert "moodleToken" not in result.json()
     assert "alice-secret" not in result.text
     assert database["alice"]["moodleToken"] not in result.text
+
+
+def test_plaintext_storage_does_not_require_encryption_key(database, monkeypatch):
+    monkeypatch.delenv("MOODLE_TOKEN_ENCRYPTION_KEY", raising=False)
+    store.save_moodle_token(ALICE, SecretStr("secret"))
+    assert store.load_moodle_token(ALICE).get_secret_value() == "secret"
+
+
+@pytest.mark.parametrize("value", [123, [], {}])
+def test_invalid_stored_token_types_fail_safely(database, value):
+    database["alice"]["moodleToken"] = value
+    with pytest.raises(store.MoodleTokenStoreError) as error:
+        store.load_moodle_token(ALICE)
+    assert error.value.status_code == 503

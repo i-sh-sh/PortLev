@@ -102,7 +102,7 @@ def test_register_success_creates_auth_user_and_firestore_profile(fake_register_
     assert stored["uid"] == "uid-1"
     assert stored["name"] == "ישראל שטיינברג"
     assert stored["email"] == "student@g.jct.ac.il"
-    assert stored["moodleUrl"] == ""
+    assert "moodleUrl" not in stored
     assert stored["moodleToken"] == ""
     assert stored["moodleConnectedAt"] is None
     assert stored["lastSyncAt"] is None
