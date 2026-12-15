@@ -11,6 +11,7 @@ How login works (decided in the team group, 03.12):
 Routes that need a logged-in user take `user: CurrentUser` (or the whole router gets
 `dependencies=[Depends(get_current_user)]`, as main.py does).
 """
+import logging
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Annotated
@@ -25,6 +26,13 @@ from app import config
 # One generic message for every auth failure, so a caller learns nothing
 # about why the token was refused (#93: don't reveal whether an account exists).
 NOT_LOGGED_IN = "נדרשת התחברות"
+
+# The caller only sees NOT_LOGGED_IN; the server log keeps the real reason for debugging.
+# Never log the token itself.
+log = logging.getLogger("uvicorn.error")
+
+# Allowed difference between this server's clock and Google's when checking tokens (max 60).
+CLOCK_SKEW_SECONDS = 10
 
 
 @lru_cache
@@ -59,9 +67,14 @@ def verify_id_token(token: str) -> User:
     even though it has not expired yet.
     """
     try:
-        claims = auth.verify_id_token(token, app=get_app(), check_revoked=True)
+        # clock_skew_seconds: a token checked right after sign-in was refused as
+        # "used too early" when this machine's clock ran ~2 s behind Google's.
+        claims = auth.verify_id_token(
+            token, app=get_app(), check_revoked=True, clock_skew_seconds=CLOCK_SKEW_SECONDS
+        )
     except (auth.InvalidIdTokenError, auth.ExpiredIdTokenError, auth.RevokedIdTokenError,
             auth.UserDisabledError, auth.CertificateFetchError, ValueError) as exc:
+        log.warning("Login token refused: %s: %s", type(exc).__name__, exc)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_LOGGED_IN) from exc
     return User(uid=claims["uid"], email=claims.get("email"), name=claims.get("name"))
 
@@ -74,6 +87,7 @@ def get_current_user(
 ) -> User:
     """FastAPI dependency: the logged-in user, or 401 if there is no valid token (#93)."""
     if creds is None or creds.scheme.lower() != "bearer" or not creds.credentials:
+        log.info("Request without a login token")
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, NOT_LOGGED_IN, headers={"WWW-Authenticate": "Bearer"}
         )

@@ -1,4 +1,5 @@
-<!-- Shared frame for the login (עמית) and register (ישראל) screens: brand panel + tabs. -->
+<!-- Shared frame for the login (עמית) and register (ישראל) screens: brand panel + tabs.
+     Any other mode (the Moodle welcome step) gets the same frame without the tabs. -->
 <script>
   import Icon from './Icon.svelte';
   import logo from '../assets/portlev-icon.png';
@@ -25,10 +26,12 @@
     </aside>
 
     <section class="content">
-      <nav class="modes" aria-label="בחירת התחברות או הרשמה">
-        <a href="#/login" aria-current={mode === 'login' ? 'page' : undefined}>התחברות</a>
-        <a href="#/register" aria-current={mode === 'register' ? 'page' : undefined}>הרשמה</a>
-      </nav>
+      {#if mode === 'login' || mode === 'register'}
+        <nav class="modes" aria-label="בחירת התחברות או הרשמה">
+          <a href="#/login" aria-current={mode === 'login' ? 'page' : undefined}>התחברות</a>
+          <a href="#/register" aria-current={mode === 'register' ? 'page' : undefined}>הרשמה</a>
+        </nav>
+      {/if}
       <header>
         <h1>{title}</h1>
         <p>{subtitle}</p>
