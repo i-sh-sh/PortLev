@@ -11,6 +11,7 @@ from pydantic import BaseModel, SecretStr
 
 from app.firebase import CurrentUser
 from app.moodle_client import MoodleConnectionError, check_moodle_token
+from app.moodle_token_store import MoodleTokenStoreError, delete_moodle_token, save_moodle_token
 
 router = APIRouter(prefix="/api/moodle", tags=["moodle"])
 
@@ -29,23 +30,34 @@ class ConnectRequest(BaseModel):
 
 @router.post("/connect", response_model=bool)
 def connect_moodle(request: ConnectRequest, user: CurrentUser, response: Response) -> bool:
-    """Check Moodle access for the authenticated PortLev user (AB#207).
+    """Validate and save Moodle access for the authenticated PortLev user.
 
     CurrentUser verifies the caller's Firebase identity before checking Moodle.
-    The token is not saved yet. Task #219 must associate stored tokens with
-    user.uid from this verified identity, never a caller-supplied user ID.
+    Store only a validated token, owned by the verified Firebase identity.
+    A failed validation leaves any previously stored credential unchanged.
     A successful reply is the JSON boolean true; account details stay internal.
     """
     token = _validate_token(request.token)
 
     try:
         check_moodle_token(token)
-    except MoodleConnectionError as exc:
+        save_moodle_token(user, SecretStr(token))
+    except (MoodleConnectionError, MoodleTokenStoreError) as exc:
         # The client supplies a fixed message rather than Moodle's raw response.
         raise HTTPException(exc.status_code, str(exc), headers=NO_STORE_HEADERS) from None
     # Do not cache the result of a personal token check.
     response.headers["Cache-Control"] = "no-store"
     return True
+
+
+@router.delete("/connection", status_code=204)
+def disconnect_moodle(user: CurrentUser) -> Response:
+    """Remove only the caller's Moodle connection; keep their PortLev account."""
+    try:
+        delete_moodle_token(user)
+    except MoodleTokenStoreError as exc:
+        raise HTTPException(exc.status_code, str(exc), headers=NO_STORE_HEADERS) from None
+    return Response(status_code=204, headers=NO_STORE_HEADERS)
 
 
 def _validate_token(submitted_token: SecretStr) -> str:

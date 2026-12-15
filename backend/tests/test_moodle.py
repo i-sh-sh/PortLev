@@ -2,6 +2,7 @@
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from unittest.mock import Mock
 
 from app import firebase
 from app.main import app
@@ -9,6 +10,14 @@ from app.moodle_client import MoodleConnectionError
 from app.routers import moodle
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def saved_tokens(monkeypatch):
+    """Keep route-only tests independent of Firestore and encryption settings."""
+    save = Mock()
+    monkeypatch.setattr(moodle, "save_moodle_token", save)
+    return save
 
 
 @pytest.fixture(autouse=True)
@@ -34,7 +43,7 @@ def test_connect_requires_valid_login(headers, monkeypatch):
     assert result.status_code == 401
 
 
-def test_connect_success_trims_token_and_limits_output(logged_in, monkeypatch):
+def test_connect_success_trims_token_and_limits_output(logged_in, monkeypatch, saved_tokens):
     """Check the public response contract and token whitespace normalization."""
     def check(token):
         assert token == "secret"
@@ -45,6 +54,9 @@ def test_connect_success_trims_token_and_limits_output(logged_in, monkeypatch):
     assert result.status_code == 200
     assert result.json() is True
     assert result.headers["cache-control"] == "no-store"
+    saved_user, saved_token = saved_tokens.call_args.args
+    assert saved_user.uid == "u1"
+    assert saved_token.get_secret_value() == "secret"
 
 
 @pytest.mark.parametrize("token", ["", "   ", "bad token", "x" * 513, "שלום"])
@@ -60,7 +72,7 @@ def test_connect_invalid_token_never_calls_moodle(token, logged_in, monkeypatch)
 
 
 @pytest.mark.parametrize("code", [400, 502, 504])
-def test_connect_reports_sanitized_failure(code, logged_in, monkeypatch):
+def test_connect_reports_sanitized_failure(code, logged_in, monkeypatch, saved_tokens):
     """Preserve the client's safe error status and message at the API boundary."""
     def failed(token):
         raise MoodleConnectionError(code, "Connection check failed")
@@ -70,6 +82,7 @@ def test_connect_reports_sanitized_failure(code, logged_in, monkeypatch):
     assert result.status_code == code
     assert result.json() == {"detail": "Connection check failed"}
     assert "secret" not in result.text
+    saved_tokens.assert_not_called()
 
 
 def test_token_model_masks_value():
