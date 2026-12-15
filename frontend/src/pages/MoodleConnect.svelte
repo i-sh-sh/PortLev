@@ -3,6 +3,7 @@
   import { apiPost } from '../lib/api.js';
   import { session, refreshMoodleStatus } from '../lib/session.svelte.js';
   import { loadMoodle, removeMoodle } from '../lib/moodleData.js';
+  import { moodleErrorMessage } from '../lib/moodleErrors.js';
   let snapshot = $state(loadMoodle(session.user.uid));
   let step = $state('summary');
   let token = $state('');
@@ -38,7 +39,9 @@
       popup?.close(); popup = null; step = 'courses';
       void refreshMoodleStatus();
     } catch (e) {
-      if (!active.signal.aborted) error = e.message;
+      if (!active.signal.aborted && session.user?.uid === uid) {
+        error = moodleErrorMessage(e);
+      }
     } finally {
       if (controller === active) { busy = false; controller = null; }
     }
@@ -88,7 +91,7 @@
     {#if busy}<p role="status">בודק חיבור וטוען קורסים…</p>{/if}
     <button onclick={cancel}>ביטול וסגירה</button>
   {/if}
-  {#if error}<p role="alert">{error} — ניתן לנסות שוב או לבטל ולהתחבר מחדש.</p>{/if}
+  {#if error}<p role="alert">{error}</p>{/if}
   <small>בשלב זה ניתן לבחור קורסים בלבד. פעולת הייבוא תתווסף בהמשך.</small>
 </section>
 
