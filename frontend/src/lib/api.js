@@ -9,9 +9,21 @@ async function authHeaders() {
   return user ? { Authorization: `Bearer ${await user.getIdToken()}` } : {};
 }
 
+async function extractError(res, fallback) {
+  try {
+    const body = await res.json();
+    if (body && typeof body.detail === 'string' && body.detail.trim()) {
+      return body.detail;
+    }
+  } catch {
+    // Response had no JSON body.
+  }
+  return fallback;
+}
+
 export async function apiGet(path) {
   const res = await fetch(`${API_URL}${path}`, { headers: await authHeaders() });
-  if (!res.ok) throw new Error(`GET ${path} failed: ${res.status}`);
+  if (!res.ok) throw new Error(await extractError(res, `GET ${path} failed: ${res.status}`));
   return res.json();
 }
 
@@ -21,7 +33,7 @@ export async function apiPost(path, body) {
     headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
     body: JSON.stringify(body ?? {}),
   });
-  if (!res.ok) throw new Error(`POST ${path} failed: ${res.status}`);
+  if (!res.ok) throw new Error(await extractError(res, `POST ${path} failed: ${res.status}`));
   // Some routes (logout) answer 204 with no body.
   return res.status === 204 ? null : res.json();
 }
