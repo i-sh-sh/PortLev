@@ -7,12 +7,17 @@
   import Register from './pages/Register.svelte';
   import Login from './pages/Login.svelte';
   import MoodleConnect from './pages/MoodleConnect.svelte';
+  import MoodleWelcome from './pages/MoodleWelcome.svelte';
   import Dashboard from './pages/Dashboard.svelte';
 
   // Public screens: full-page, no sidebar.
   const publicPages = {
     '#/login': Login,
     '#/register': Register,
+  };
+  // Full-page steps for a logged-in user, without the sidebar: the Moodle step after register.
+  const stepPages = {
+    '#/welcome': MoodleWelcome,
   };
   // Internal pages: inside the sidebar frame, and only for a logged-in user (#93).
   const internalPages = {
@@ -39,7 +44,7 @@
   let target = $derived.by(() => {
     if (!session.ready) return null;
     if (publicPages[hash]) return session.user && hash === '#/login' ? '#/dashboard' : hash;
-    if (internalPages[hash]) return session.user ? hash : '#/login';
+    if (internalPages[hash] || stepPages[hash]) return session.user ? hash : '#/login';
     return session.user ? '#/dashboard' : '#/login';
   });
 
@@ -48,7 +53,7 @@
   });
 
   let internal = $derived(target === hash ? internalPages[hash] : null);
-  let PublicPage = $derived(target === hash ? publicPages[hash] : null);
+  let PublicPage = $derived(target === hash ? publicPages[hash] ?? stepPages[hash] : null);
 </script>
 
 {#if internal}

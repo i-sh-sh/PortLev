@@ -17,6 +17,20 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 # ---------- עמית: login (#93) ----------
 
+def moodle_status(profile: dict) -> str:
+    """The Moodle connection state the browser may see: "none", "connected" or "expired".
+
+    Only this word leaves the server, never the token itself (docs/firestore-schema.md).
+    "expired" means the Moodle sync (אוראל, #66) found that Moodle rejects the saved token
+    and set `moodleTokenExpiredAt`; connecting again clears it.
+    """
+    if not profile.get("moodleToken"):
+        return "none"
+    if profile.get("moodleTokenExpiredAt"):
+        return "expired"
+    return "connected"
+
+
 @router.get("/me")
 def me(user: CurrentUser):
     """Who is logged in. The login page calls this right after Firebase sign-in,
@@ -29,6 +43,8 @@ def me(user: CurrentUser):
         # The profile is written at registration (#92). Until then, fall back to the token.
         "name": data.get("name") or user.name,
         "hasProfile": profile.exists,
+        # Drives the sidebar button and the "connection expired" banner.
+        "moodle": moodle_status(data),
     }
 
 

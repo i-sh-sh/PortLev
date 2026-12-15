@@ -15,6 +15,25 @@
   ];
 
   let initial = $derived((session.user?.email ?? '?')[0].toUpperCase());
+
+  // The Moodle button changes with the connection state from the server (session.moodle).
+  const moodleButtons = {
+    none: { label: 'חיבור ל-Moodle', icon: 'link' },
+    unknown: { label: 'חיבור ל-Moodle', icon: 'link' },
+    connected: { label: 'עדכון Moodle', icon: 'refresh' },
+    expired: { label: 'התחברות מחדש ל-Moodle', icon: 'alert' },
+  };
+  let moodleButton = $derived(moodleButtons[session.moodle] ?? moodleButtons.none);
+
+  // "Connection expired" banner. Closing it hides it for this tab only (logout clears it).
+  const BANNER_KEY = 'portlev-moodle-banner-closed';
+  let bannerClosed = $state(sessionStorage.getItem(BANNER_KEY) === '1');
+  let showBanner = $derived(session.moodle === 'expired' && !bannerClosed && hash !== '#/moodle');
+
+  function closeBanner() {
+    bannerClosed = true;
+    sessionStorage.setItem(BANNER_KEY, '1');
+  }
 </script>
 
 <div class="app">
@@ -48,9 +67,15 @@
     </nav>
 
     <div class="bottom">
-      <a href="#/moodle" class="moodle" aria-current={hash === '#/moodle' ? 'page' : undefined}>
-        <Icon name="link" />חיבור ל-Moodle
+      <a href="#/moodle" class="moodle" class:connected={session.moodle === 'connected'}
+        class:expired={session.moodle === 'expired'} aria-current={hash === '#/moodle' ? 'page' : undefined}>
+        <Icon name={moodleButton.icon} />{moodleButton.label}
       </a>
+      {#if session.moodle === 'connected'}
+        <small class="moodle-state ok"><span class="dot ok"></span>מחובר למודל</small>
+      {:else if session.moodle === 'expired'}
+        <small class="moodle-state warn"><span class="dot warn"></span>החיבור למודל פג</small>
+      {/if}
 
       <div class="user">
         <span class="avatar">{initial}</span>
@@ -69,6 +94,16 @@
     <header class="topbar">
       <span class="crumbs">סביבת הלמידה <span aria-hidden="true">‹</span> <strong>{title}</strong></span>
     </header>
+    {#if showBanner}
+      <div class="banner" role="alert">
+        <Icon name="alert" />
+        <span>החיבור למודל פג, ולכן הקורסים והמטלות לא מתעדכנים.</span>
+        <a href="#/moodle">התחבר מחדש</a>
+        <button type="button" class="banner-close" onclick={closeBanner} aria-label="סגירת ההודעה">
+          <Icon name="x" size={16} />
+        </button>
+      </div>
+    {/if}
     <main>{@render children()}</main>
   </div>
 </div>
@@ -100,6 +135,13 @@
   .bottom { margin-top: auto; display: grid; gap: 12px; }
   .moodle { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 44px; border-radius: 11px; background: var(--green); color: #fff; font-size: 14px; font-weight: 700; }
   .moodle:hover, .moodle[aria-current='page'] { background: #1a4134; }
+  .moodle.connected { background: var(--green-tint); color: var(--green); border: 1px solid #cfe0d2; }
+  .moodle.connected:hover, .moodle.connected[aria-current='page'] { background: var(--green-soft); }
+  .moodle.expired { background: #9a5b12; }
+  .moodle.expired:hover, .moodle.expired[aria-current='page'] { background: #7f4a0e; }
+  .moodle-state { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: -4px; font-size: 12px; }
+  .moodle-state.ok { color: #2e6b4c; }
+  .moodle-state.warn { color: #8a5210; }
 
   .user { display: flex; align-items: center; gap: 10px; padding-top: 12px; border-top: 1px solid #f0f1ed; }
   .user > div { flex: 1; min-width: 0; }
@@ -108,6 +150,18 @@
   .avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #efe6d8; color: #6d5a3e; font-weight: 700; font-size: 14px; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: #c9a227; }
   .dot.ok { background: #3c9a63; }
+  .dot.warn { background: #d08a2b; }
+
+  .banner {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin: 20px 32px 0; padding: 12px 14px; border-radius: 12px;
+    background: #fdf3e4; border: 1px solid #f0d9b5; color: #7a4a10; font-size: 14px; font-weight: 500;
+  }
+  .banner span { flex: 1; min-width: 200px; }
+  .banner a { padding: 7px 14px; border-radius: 9px; background: #9a5b12; color: #fff; font-weight: 700; font-size: 13px; }
+  .banner a:hover { background: #7f4a0e; }
+  .banner-close { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: #8a5210; }
+  .banner-close:hover { background: #f6e4c8; }
   .logout { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: #6b766f; }
   .logout:hover { background: #fbeced; color: var(--danger); }
 
@@ -126,5 +180,6 @@
     .nav-item em { display: none; }
     .topbar { padding: 0 16px; }
     main { padding: 20px 16px 40px; }
+    .banner { margin: 16px 16px 0; }
   }
 </style>

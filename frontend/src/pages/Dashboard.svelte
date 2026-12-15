@@ -49,8 +49,12 @@
     <div class="empty">
       <span class="empty-ic"><Icon name="tasks" size={22} /></span>
       <p>המטלות הקרובות יופיעו כאן, מסודרות לפי דחיפות.</p>
-      <small>קודם מחברים את חשבון המודל.</small>
-      <a href="#/moodle" class="btn-primary small"><Icon name="link" size={16} />חיבור ל-Moodle</a>
+      {#if session.moodle === 'connected'}
+        <small>המודל מחובר. המטלות יופיעו כאן אחרי הסנכרון.</small>
+      {:else}
+        <small>קודם מחברים את חשבון המודל.</small>
+        <a href="#/moodle" class="btn-primary small"><Icon name="link" size={16} />{session.moodle === 'expired' ? 'התחברות מחדש ל-Moodle' : 'חיבור ל-Moodle'}</a>
+      {/if}
     </div>
   </article>
 </section>

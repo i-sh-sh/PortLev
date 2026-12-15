@@ -83,7 +83,36 @@ def test_me_with_valid_token_returns_profile(fake_firebase):
     assert res.status_code == 200
     assert res.json() == {
         "uid": "u1", "email": "student@g.jct.ac.il", "name": "עמית", "hasProfile": True,
+        "moodle": "none",
     }
+
+
+# ---------- Moodle connection state (sidebar button + expired banner) ----------
+
+def test_me_reports_moodle_connected(fake_firebase):
+    fake_firebase.db.users["u1"].update(moodleToken="SECRET-TOKEN")
+    res = client.get("/api/auth/me", headers=bearer(GOOD))
+    assert res.json()["moodle"] == "connected"
+    assert "SECRET-TOKEN" not in res.text
+
+
+def test_me_reports_moodle_expired(fake_firebase):
+    fake_firebase.db.users["u1"].update(moodleToken="SECRET-TOKEN", moodleTokenExpiredAt="2026-12-15T10:00:00Z")
+    res = client.get("/api/auth/me", headers=bearer(GOOD))
+    assert res.json()["moodle"] == "expired"
+    assert "SECRET-TOKEN" not in res.text
+
+
+def test_expired_mark_without_a_token_means_not_connected(fake_firebase):
+    fake_firebase.db.users["u1"].update(moodleToken="", moodleTokenExpiredAt="2026-12-15T10:00:00Z")
+    res = client.get("/api/auth/me", headers=bearer(GOOD))
+    assert res.json()["moodle"] == "none"
+
+
+def test_me_without_profile_is_not_connected_to_moodle(fake_firebase):
+    fake_firebase.db.users.clear()
+    res = client.get("/api/auth/me", headers=bearer(GOOD))
+    assert res.json()["moodle"] == "none"
 
 
 def test_me_never_returns_the_moodle_token(fake_firebase):

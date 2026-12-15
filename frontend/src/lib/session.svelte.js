@@ -1,5 +1,7 @@
 // Who is logged in, plus login / logout. Owner: עמית — login #93, logout #95.
 // Any page can read `session.user` (null when logged out) and `session.ready`.
+// `session.moodle` is the Moodle connection state from the server: 'unknown' until it
+// loads, then 'none' | 'connected' | 'expired'. It drives the sidebar button and banner.
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -8,12 +10,30 @@ import {
 import { auth, authReady } from './firebase.js';
 import { apiGet, apiPost } from './api.js';
 
-export const session = $state({ user: null, ready: false });
+export const session = $state({ user: null, ready: false, moodle: 'unknown' });
 
 onAuthStateChanged(auth, (user) => {
   session.user = user ? { uid: user.uid, email: user.email } : null;
   session.ready = true;
+  if (user) refreshMoodleStatus();
+  else session.moodle = 'unknown';
 });
+
+function applyProfile(profile) {
+  session.moodle = ['none', 'connected', 'expired'].includes(profile?.moodle) ? profile.moodle : 'unknown';
+  return profile;
+}
+
+// Ask the server again for the Moodle state. The Moodle page (אוראל, #224) calls this
+// after a successful connect or disconnect, so the sidebar and banner update at once.
+export async function refreshMoodleStatus() {
+  try {
+    applyProfile(await apiGet('/api/auth/me'));
+  } catch {
+    // Keep the last known state; the login check handles a server that is down.
+  }
+  return session.moodle;
+}
 
 // Firebase error codes → one Hebrew message. Wrong email and wrong password get the
 // same text, so the screen never reveals whether an account exists (#93).
@@ -45,7 +65,7 @@ export async function login(email, password) {
   }
   try {
     // Make sure our server accepts the login too, before opening the dashboard.
-    return await apiGet('/api/auth/me');
+    return applyProfile(await apiGet('/api/auth/me'));
   } catch {
     await signOut(auth);
     throw new Error('השרת לא זמין כרגע. נסו שוב בעוד רגע');
