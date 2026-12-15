@@ -87,3 +87,31 @@ class MoodleClientTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class MoodleRetryTests(unittest.TestCase):
+    def test_tls_disconnect_recovers_without_changing_request(self):
+        import ssl
+        opener = Mock()
+        opener.open.side_effect = [
+            urllib.error.URLError(ssl.SSLEOFError('closed')),
+            io.BytesIO(b'{"userid": 123}'),
+        ]
+        with patch.object(moodle.urllib.request, 'build_opener', return_value=opener):
+            self.assertEqual(moodle.check_moodle_token('secret'), 123)
+        self.assertEqual(opener.open.call_count, 2)
+        self.assertIs(opener.open.call_args_list[0].args[0], opener.open.call_args_list[1].args[0])
+
+    def test_timeout_retries_are_bounded(self):
+        with patch.object(moodle.urllib.request, 'build_opener') as factory:
+            factory.return_value.open.side_effect = TimeoutError('secret')
+            with self.assertRaises(moodle.MoodleConnectionError):
+                moodle.check_moodle_token('secret')
+            self.assertEqual(factory.return_value.open.call_count, 3)
+
+    def test_certificate_error_is_not_retried(self):
+        import ssl
+        with patch.object(moodle.urllib.request, 'build_opener') as factory:
+            factory.return_value.open.side_effect = urllib.error.URLError(ssl.SSLCertVerificationError('secret'))
+            with self.assertRaises(moodle.MoodleConnectionError):
+                moodle.check_moodle_token('secret')
+            self.assertEqual(factory.return_value.open.call_count, 1)

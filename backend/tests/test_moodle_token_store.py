@@ -216,3 +216,40 @@ def test_invalid_stored_token_types_fail_safely(database, value):
     with pytest.raises(store.MoodleTokenStoreError) as error:
         store.load_moodle_token(ALICE)
     assert error.value.status_code == 503
+
+
+def test_course_preview_saves_extracted_token_for_verified_user(database, monkeypatch):
+    import base64
+    monkeypatch.setattr(moodle, 'list_courses', lambda token: [{'id': 1, 'fullname': 'Course'}])
+    store.save_moodle_token(BOB, SecretStr('bob-secret'))
+    link = moodle.MOBILE_TOKEN_PREFIX + base64.b64encode(b'site:::validatedtoken:::private').decode()
+    result = client.post('/api/moodle/courses', json={'token': link, 'uid': 'bob'},
+                         headers={'Authorization': 'Bearer alice-login'})
+    assert result.status_code == 200
+    assert store.load_moodle_token(ALICE).get_secret_value() == 'validatedtoken'
+    assert store.load_moodle_token(BOB).get_secret_value() == 'bob-secret'
+    assert database['alice']['name'] == 'Alice'
+    assert 'validatedtoken' not in result.text
+    assert result.headers['cache-control'] == 'no-store'
+
+
+def test_failed_course_preview_preserves_saved_token(database, monkeypatch):
+    store.save_moodle_token(ALICE, SecretStr('previous'))
+    previous = dict(database['alice'])
+    def fail(token):
+        raise MoodleConnectionError(400, 'Rejected')
+    monkeypatch.setattr(moodle, 'list_courses', fail)
+    result = client.post('/api/moodle/courses', json={'token': 'rejected'},
+                         headers={'Authorization': 'Bearer alice-login'})
+    assert result.status_code == 400
+    assert database['alice'] == previous
+
+
+def test_course_preview_storage_failure_reports_failure(database, monkeypatch):
+    monkeypatch.setattr(moodle, 'list_courses', lambda token: [])
+    monkeypatch.setattr(store, 'get_db', Mock(side_effect=RuntimeError('private details')))
+    result = client.post('/api/moodle/courses', json={'token': 'secret'},
+                         headers={'Authorization': 'Bearer alice-login'})
+    assert result.status_code == 503
+    assert 'secret' not in result.text
+    assert 'private details' not in result.text

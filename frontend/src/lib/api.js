@@ -27,9 +27,10 @@ export async function apiGet(path) {
   return res.json();
 }
 
-export async function apiPost(path, body) {
+export async function apiPost(path, body, signal) {
   const res = await fetch(`${API_URL}${path}`, {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
     body: JSON.stringify(body ?? {}),
   });

@@ -1,20 +1,104 @@
-<!-- אוראל + יהונתן: טוקן #65 #66 #76, קורסים #69, מטלות #71 #72 -->
-<!-- TODO: token input, course selection, import. (Card styling only, עמית.) -->
 <script>
-  import Icon from '../components/Icon.svelte';
+  import { onDestroy } from 'svelte';
+  import { apiPost } from '../lib/api.js';
+  import { session, refreshMoodleStatus } from '../lib/session.svelte.js';
+  import { loadMoodle, removeMoodle } from '../lib/moodleData.js';
+  let snapshot = $state(loadMoodle(session.user.uid));
+  let step = $state('summary');
+  let token = $state('');
+  let courses = $state([]);
+  let selected = $state([]);
+  let search = $state('');
+  let busy = $state(false);
+  let error = $state('');
+  let controller;
+  let popup;
+  let visible = $derived(courses.filter(c => `${c.fullname} ${c.shortname}`.toLowerCase().includes(search.toLowerCase())));
+  function cancel() {
+    controller?.abort(); controller = null;
+    token = ''; courses = []; selected = []; search = ''; busy = false; error = ''; step = 'summary';
+    popup?.close(); popup = null;
+  }
+  onDestroy(cancel);
+  function openLogin() {
+    const url = 'https://moodle.jct.ac.il/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=' + crypto.getRandomValues(new Uint32Array(1))[0] + '&urlscheme=moodlemobile&confirmed=1';
+    popup = window.open(url, 'portlev-moodle', 'width=600,height=750');
+    if (!popup) popup = window.open(url, '_blank');
+  }
+  async function run(value = token) {
+    if (busy || !value.trim()) return;
+    busy = true; error = '';
+    const active = new AbortController(); controller = active;
+    const uid = session.user.uid;
+    try {
+      const result = await apiPost('/api/moodle/courses', { token: value }, active.signal);
+      if (active.signal.aborted || session.user?.uid !== uid) return;
+      token = ''; courses = result;
+      selected = (snapshot?.courses || []).map(c => c.id).filter(id => result.some(c => c.id === id));
+      popup?.close(); popup = null; step = 'courses';
+      void refreshMoodleStatus();
+    } catch (e) {
+      if (!active.signal.aborted) error = e.message;
+    } finally {
+      if (controller === active) { busy = false; controller = null; }
+    }
+  }
+  function paste(event) {
+    event.preventDefault(); const value = event.clipboardData.getData('text'); token = value; run(value);
+  }
+  function drop(event) {
+    event.preventDefault(); if (busy) return;
+    const value = event.dataTransfer.getData('text/uri-list').split('\n').find(s => s && !s.startsWith('#')) || event.dataTransfer.getData('text/plain');
+    token = value; run(value);
+  }
 </script>
 
 <section class="card box">
-  <span class="ic"><Icon name="link" size={22} /></span>
   <h1>חיבור ל-Moodle</h1>
-  <p>ייבוא הקורסים והמטלות מהמרכז האקדמי לב, בקריאה בלבד.</p>
-  <p class="note"><Icon name="info" size={16} />בבנייה: אוראל + יהונתן (#65, #66, #69, #71, #72, #76)</p>
+  <p>חיבור ובחירת קורסים מהמרכז האקדמי לב. ההזדהות מתבצעת ב-Moodle; הסיסמה אינה מועברת ל-PortLev.</p>
+  {#if snapshot}
+    <p>נשמרו {snapshot.courses.length} קורסים ו־{snapshot.assignments.length} מטלות.</p>
+    {#if snapshot.partial}<p role="status">הייבוא חלקי: Moodle החזיר אזהרות או שחסרים נתונים מחלק מהקורסים.</p>{/if}
+  {/if}
+  {#if step === 'summary'}
+    <button class="btn-primary" onclick={() => { step = 'login'; }}>{snapshot ? 'עדכון הייבוא' : 'חיבור Moodle'}</button>
+    {#if snapshot}<button onclick={() => { removeMoodle(session.user.uid); snapshot = null; }}>הסרת הייבוא המקומי</button>{/if}
+    <a href="#/dashboard">חזרה לאתר</a>
+  {:else}
+    {#if step === 'login'}
+      <button class="btn-primary" disabled={busy} onclick={openLogin}>פתיחת ההזדהות ב-Moodle</button>
+      <p>לאחר ההזדהות, גררו לכאן את הקישור לפתיחת Moodle Mobile או העתיקו והדביקו אותו. אין חזרה אוטומטית לאתר.</p>
+      <form onsubmit={e => { e.preventDefault(); run(); }} ondragover={e => e.preventDefault()} ondrop={drop}>
+        <label for="credential">קישור Moodle Mobile או טוקן גישה</label>
+        <input id="credential" type="password" autocomplete="off" bind:value={token} onpaste={paste} disabled={busy} />
+        <button class="btn-primary" disabled={busy || !token.trim()}>המשך</button>
+      </form>
+    {:else}
+      <h2>בחירת קורסים</h2>
+      <label for="search">חיפוש לפי שם קורס</label>
+      <input id="search" type="search" bind:value={search} />
+      <p>נבחרו {selected.length} מתוך {courses.length} קורסים (עד 100)</p>
+      <div class="courses">
+        {#each visible as course}
+          <label><input type="checkbox" value={course.id} bind:group={selected} disabled={busy} />{course.fullname} — {course.shortname}</label>
+        {:else}<p>{courses.length ? 'אין קורסים התואמים לחיפוש' : 'לא נמצאו קורסים בחשבון'}</p>{/each}
+      </div>
+      <button class="btn-primary" disabled={busy || selected.length < 1 || selected.length > 100}>ייבוא</button>
+    {/if}
+    {#if busy}<p role="status">בודק חיבור וטוען קורסים…</p>{/if}
+    <button onclick={cancel}>ביטול וסגירה</button>
+  {/if}
+  {#if error}<p role="alert">{error} — ניתן לנסות שוב או לבטל ולהתחבר מחדש.</p>{/if}
+  <small>בשלב זה ניתן לבחור קורסים בלבד. פעולת הייבוא תתווסף בהמשך.</small>
 </section>
 
 <style>
-  .box { max-width: 560px; padding: 28px; display: grid; gap: 10px; justify-items: start; }
-  .ic { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 13px; background: var(--green-tint); color: var(--green); }
-  h1 { font-size: 22px; font-weight: 800; color: var(--ink); }
-  p { color: var(--muted); }
-  .note { margin-top: 6px; }
+  .box { max-width: 720px; padding: 28px; display: grid; gap: 16px; }
+  h1 { font-size: 24px; } p, small { color: var(--muted); }
+  form { display: grid; gap: 12px; padding: 20px; border: 2px dashed var(--line); border-radius: 12px; }
+  input:not([type=checkbox]) { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+  .courses { max-height: 360px; overflow: auto; display: grid; gap: 8px; }
+  .courses label { display: flex; gap: 10px; padding: 10px; }
+  button { padding: 10px; } button:disabled { opacity: .5; cursor: wait; }
+  [role=alert] { color: var(--danger); }
 </style>

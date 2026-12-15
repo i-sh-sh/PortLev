@@ -101,3 +101,32 @@ def _extract_mobile_token(link: str) -> str:
         raise HTTPException(
             422, "קישור החיבור למודל אינו תקין", headers=NO_STORE_HEADERS
         ) from None
+
+# Course preview reuses the existing credential store after Moodle validation.
+from pydantic import Field
+from app.moodle_import import courses as list_courses, import_assignments
+
+
+class ImportRequest(ConnectRequest):
+    course_ids: list[int] = Field(min_length=1, max_length=100)
+
+
+@router.post('/courses')
+def preview_courses(request: ConnectRequest, user: CurrentUser, response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        token = _validate_token(request.token)
+        courses = list_courses(token)
+        save_moodle_token(user, SecretStr(token))
+        return courses
+    except (MoodleConnectionError, MoodleTokenStoreError) as exc:
+        raise HTTPException(exc.status_code, str(exc), headers=NO_STORE_HEADERS) from None
+
+
+@router.post('/import')
+def import_selected(request: ImportRequest, user: CurrentUser, response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        return import_assignments(_validate_token(request.token), request.course_ids)
+    except MoodleConnectionError as exc:
+        raise HTTPException(exc.status_code, str(exc), headers=NO_STORE_HEADERS) from None
