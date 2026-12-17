@@ -16,6 +16,8 @@ export function moodleErrorMessage(error) {
       return 'ההתחברות ל־PortLev אינה תקפה. היכנס מחדש ונסה שוב.';
     case 403:
       return 'אין לך הרשאה לבצע את הפעולה הזו.';
+    case 409:
+      return 'חיבור Moodle חסר. הפק קישור חיבור חדש ונסה שוב.';
     case 422:
       return 'הקישור או הטוקן אינם תקינים. הדבק מחדש את הקישור המלא שקיבלת ממודל.';
     case 429:

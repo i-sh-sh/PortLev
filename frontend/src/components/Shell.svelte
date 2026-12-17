@@ -10,7 +10,7 @@
   const nav = [
     { href: '#/dashboard', label: 'לוח הבקרה', icon: 'dashboard' },
     { href: null, label: 'המערכת שלי', icon: 'calendar' },
-    { href: null, label: 'מטלות והגשות', icon: 'tasks' },
+    { href: '#/assignments', label: 'מטלות והגשות', icon: 'tasks' },
     { href: null, label: 'העוזר האקדמי', icon: 'sparkles' },
   ];
 

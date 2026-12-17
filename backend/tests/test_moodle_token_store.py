@@ -254,3 +254,25 @@ def test_course_preview_storage_failure_reports_failure(database, monkeypatch):
     assert result.status_code == 503
     assert 'secret' not in result.text
     assert 'private details' not in result.text
+
+
+def test_import_uses_the_verified_users_saved_credential(database, monkeypatch):
+    store.save_moodle_token(ALICE, SecretStr('alice-token'))
+    store.save_moodle_token(BOB, SecretStr('bob-token'))
+    importer = Mock(return_value={'courses': [], 'assignments': [], 'partial': False})
+    monkeypatch.setattr(moodle, 'import_assignments', importer)
+    result = client.post('/api/moodle/import', json={'course_ids': [42], 'uid': 'bob'},
+                         headers={'Authorization': 'Bearer alice-login'})
+    assert result.status_code == 200
+    assert result.headers['cache-control'] == 'no-store'
+    assert 'alice-token' not in result.text
+    importer.assert_called_once_with('alice-token', [42])
+
+
+def test_import_requires_a_saved_connection_when_no_token_is_supplied(database, monkeypatch):
+    importer = Mock()
+    monkeypatch.setattr(moodle, 'import_assignments', importer)
+    result = client.post('/api/moodle/import', json={'course_ids': [42]},
+                         headers={'Authorization': 'Bearer alice-login'})
+    assert result.status_code == 409
+    importer.assert_not_called()
