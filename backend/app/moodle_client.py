@@ -78,25 +78,25 @@ def _build_site_info_request(token: str) -> urllib.request.Request:
     )
 
 
-def _send_request(request: urllib.request.Request) -> bytes:
+def _send_request(request: urllib.request.Request, *, timeout=REQUEST_TIMEOUT, attempts=3) -> bytes:
     """Retry only transient transport failures for these read-only API calls.
 
     JCT intermittently closes TLS connections before replying. Rebuild the
     connection on each attempt; rejected tokens and certificate errors are final.
     """
-    for attempt in range(3):
+    for attempt in range(1, attempts + 1):
         try:
-            return _send_request_once(request)
+            return _send_request_once(request, timeout)
         except MoodleConnectionError as exc:
-            if not exc.retryable or attempt == 2:
+            if not exc.retryable or attempt == attempts:
                 raise
 
 
-def _send_request_once(request: urllib.request.Request) -> bytes:
+def _send_request_once(request: urllib.request.Request, timeout: float) -> bytes:
     """Read a bounded response and translate network failures into safe errors."""
     opener = urllib.request.build_opener(NoRedirect())
     try:
-        with opener.open(request, timeout=REQUEST_TIMEOUT) as response:
+        with opener.open(request, timeout=timeout) as response:
             # Read one extra byte to detect oversized replies without loading
             # the entire response into memory.
             return response.read(MAX_RESPONSE_BYTES + 1)

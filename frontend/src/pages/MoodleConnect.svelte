@@ -2,7 +2,7 @@
   import { onDestroy } from 'svelte';
   import { apiPost } from '../lib/api.js';
   import { session, refreshMoodleStatus } from '../lib/session.svelte.js';
-  import { loadMoodle, removeMoodle } from '../lib/moodleData.js';
+  import { loadMoodle, removeMoodle, saveMoodle } from '../lib/moodleData.js';
   import { moodleErrorMessage } from '../lib/moodleErrors.js';
   let snapshot = $state(loadMoodle(session.user.uid));
   let step = $state('summary');
@@ -40,6 +40,34 @@
       void refreshMoodleStatus();
     } catch (e) {
       if (!active.signal.aborted && session.user?.uid === uid) {
+        error = moodleErrorMessage(e);
+      }
+    } finally {
+      if (controller === active) { busy = false; controller = null; }
+    }
+  }
+  async function importSelected() {
+    if (busy || selected.length < 1 || selected.length > 100) return;
+    const active = new AbortController();
+    controller = active;
+    const uid = session.user.uid;
+    busy = true;
+    error = '';
+    try {
+      const result = await apiPost('/api/moodle/import', { course_ids: [...selected] }, active.signal);
+      if (active.signal.aborted || session.user?.uid !== uid) return;
+      const next = { ...result, preferences: loadMoodle(uid)?.preferences ?? {} };
+      try {
+        saveMoodle(uid, next);
+      } catch {
+        error = 'לא ניתן לשמור את המטלות בדפדפן. בדקו את הגדרות האחסון ונסו שוב.';
+        return;
+      }
+      snapshot = next;
+      window.location.hash = '#/assignments';
+    } catch (e) {
+      if (!active.signal.aborted && session.user?.uid === uid) {
+        if (e.status === 400 || e.status === 409) step = 'login';
         error = moodleErrorMessage(e);
       }
     } finally {
@@ -86,18 +114,17 @@
           <label><input type="checkbox" value={course.id} bind:group={selected} disabled={busy} />{course.fullname} — {course.shortname}</label>
         {:else}<p>{courses.length ? 'אין קורסים התואמים לחיפוש' : 'לא נמצאו קורסים בחשבון'}</p>{/each}
       </div>
-      <button class="btn-primary" disabled={busy || selected.length < 1 || selected.length > 100}>ייבוא</button>
+      <button class="btn-primary" disabled={busy || selected.length < 1 || selected.length > 100} onclick={importSelected}>ייבוא</button>
     {/if}
-    {#if busy}<p role="status">בודק חיבור וטוען קורסים…</p>{/if}
+    {#if busy}<p role="status">{step === 'courses' ? 'מייבא מטלות מהקורסים שנבחרו…' : 'בודק חיבור וטוען קורסים…'}</p>{/if}
     <button onclick={cancel}>ביטול וסגירה</button>
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
-  <small>בשלב זה ניתן לבחור קורסים בלבד. פעולת הייבוא תתווסף בהמשך.</small>
 </section>
 
 <style>
   .box { max-width: 720px; padding: 28px; display: grid; gap: 16px; }
-  h1 { font-size: 24px; } p, small { color: var(--muted); }
+  h1 { font-size: 24px; } p { color: var(--muted); }
   form { display: grid; gap: 12px; padding: 20px; border: 2px dashed var(--line); border-radius: 12px; }
   input:not([type=checkbox]) { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
   .courses { max-height: 360px; overflow: auto; display: grid; gap: 8px; }

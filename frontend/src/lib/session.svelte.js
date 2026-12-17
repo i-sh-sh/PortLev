@@ -9,7 +9,6 @@ import {
 } from 'firebase/auth';
 import { auth, authReady } from './firebase.js';
 import { apiGet, apiPost } from './api.js';
-import { loadMoodle } from './moodleData.js';
 
 export const session = $state({ user: null, ready: false, moodle: 'unknown' });
 
@@ -98,8 +97,3 @@ export async function logout() {
   // Moodle snapshots persist per user across logout.
   window.location.hash = '#/login';
 }
-
-
-window.addEventListener('moodle-changed', () => {
-  session.moodle = loadMoodle(session.user?.uid) ? 'connected' : 'none';
-});

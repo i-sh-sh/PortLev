@@ -84,6 +84,17 @@ def load_moodle_token(user: User) -> SecretStr:
     return SecretStr(stored_token)
 
 
+def save_moodle_selected_courses(user: User, courses: list[dict]) -> None:
+    """Replace the course selection with IDs and exact names returned by Moodle."""
+    selection = [{"id": course["id"], "fullname": course["fullname"]} for course in courses]
+    try:
+        get_db().collection("users").document(user.uid).set({
+            "moodleSelectedCourses": selection,
+        }, merge=True)
+    except Exception:
+        raise MoodleTokenStoreError(503, "לא ניתן לשמור את בחירת הקורסים. נסו שוב") from None
+
+
 def delete_moodle_token(user: User) -> None:
     """Disconnect Moodle without deleting the profile or signing out of PortLev."""
     try:
@@ -93,6 +104,7 @@ def delete_moodle_token(user: User) -> None:
             "moodleConnectedAt": firestore.DELETE_FIELD,
             "moodleTokenExpiredAt": firestore.DELETE_FIELD,
             "lastSyncAt": firestore.DELETE_FIELD,
+            "moodleSelectedCourses": firestore.DELETE_FIELD,
         })
     except NotFound:
         # Disconnect is idempotent, including for users without a profile yet.

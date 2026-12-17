@@ -17,7 +17,13 @@ from pydantic import BaseModel, SecretStr
 
 from app.firebase import CurrentUser
 from app.moodle_client import MoodleConnectionError, check_moodle_token
-from app.moodle_token_store import MoodleTokenStoreError, delete_moodle_token, save_moodle_token
+from app.moodle_token_store import (
+    MoodleTokenStoreError,
+    delete_moodle_token,
+    load_moodle_token,
+    save_moodle_selected_courses,
+    save_moodle_token,
+)
 
 MAX_TOKEN_LENGTH = 512
 MAX_MOBILE_LINK_LENGTH = 4096
@@ -129,7 +135,8 @@ from pydantic import Field
 from app.moodle_import import courses as list_courses, import_assignments
 
 
-class ImportRequest(ConnectRequest):
+class ImportRequest(BaseModel):
+    token: SecretStr | None = None
     course_ids: list[int] = Field(min_length=1, max_length=100)
 
 
@@ -149,6 +156,10 @@ def preview_courses(request: ConnectRequest, user: CurrentUser, response: Respon
 def import_selected(request: ImportRequest, user: CurrentUser, response: Response):
     response.headers['Cache-Control'] = 'no-store'
     try:
-        return import_assignments(_validate_token(request.token), request.course_ids)
-    except MoodleConnectionError as exc:
+        token = (_validate_token(request.token) if request.token is not None
+                 else load_moodle_token(user).get_secret_value())
+        result = import_assignments(token, request.course_ids)
+        save_moodle_selected_courses(user, result['courses'])
+        return result
+    except (MoodleConnectionError, MoodleTokenStoreError) as exc:
         raise HTTPException(exc.status_code, str(exc), headers=NO_STORE_HEADERS) from None
