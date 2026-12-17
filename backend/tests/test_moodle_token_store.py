@@ -178,6 +178,7 @@ def test_database_failure_does_not_report_success(database, monkeypatch, caplog)
 def test_disconnect_is_idempotent_and_preserves_other_users(database):
     store.save_moodle_token(ALICE, SecretStr("alice-secret"))
     store.save_moodle_token(BOB, SecretStr("bob-secret"))
+    store.save_moodle_selected_courses(ALICE, [{"id": 42, "fullname": "Course"}])
     for _ in range(2):
         result = client.delete("/api/moodle/connection",
                                headers={"Authorization": "Bearer alice-login"})
@@ -259,14 +260,24 @@ def test_course_preview_storage_failure_reports_failure(database, monkeypatch):
 def test_import_uses_the_verified_users_saved_credential(database, monkeypatch):
     store.save_moodle_token(ALICE, SecretStr('alice-token'))
     store.save_moodle_token(BOB, SecretStr('bob-token'))
-    importer = Mock(return_value={'courses': [], 'assignments': [], 'partial': False})
+    store.save_moodle_selected_courses(ALICE, [{"id": 99, "fullname": "Old course"}])
+    store.save_moodle_selected_courses(BOB, [{"id": 13, "fullname": "Bob's course"}])
+    exact_name = '  מבני נתונים (א׳) — Data Structures  '
+    importer = Mock(return_value={
+        'courses': [{'id': 42, 'fullname': exact_name, 'shortname': 'DS'}],
+        'assignments': [],
+        'partial': False,
+    })
     monkeypatch.setattr(moodle, 'import_assignments', importer)
-    result = client.post('/api/moodle/import', json={'course_ids': [42], 'uid': 'bob'},
+    result = client.post('/api/moodle/import', json={'course_ids': [42], 'uid': 'bob', 'fullname': 'Untrusted name'},
                          headers={'Authorization': 'Bearer alice-login'})
     assert result.status_code == 200
     assert result.headers['cache-control'] == 'no-store'
     assert 'alice-token' not in result.text
     importer.assert_called_once_with('alice-token', [42])
+    assert database['alice']['moodleSelectedCourses'] == [{'id': 42, 'fullname': exact_name}]
+    assert database['alice']['moodleToken'] == 'alice-token'
+    assert database['bob']['moodleSelectedCourses'] == [{'id': 13, 'fullname': "Bob's course"}]
 
 
 def test_import_requires_a_saved_connection_when_no_token_is_supplied(database, monkeypatch):
@@ -276,3 +287,16 @@ def test_import_requires_a_saved_connection_when_no_token_is_supplied(database, 
                          headers={'Authorization': 'Bearer alice-login'})
     assert result.status_code == 409
     importer.assert_not_called()
+
+
+
+def test_failed_import_preserves_course_selection(database, monkeypatch):
+    previous = [{'id': 42, 'fullname': 'Existing course'}]
+    store.save_moodle_token(ALICE, SecretStr('alice-token'))
+    store.save_moodle_selected_courses(ALICE, previous)
+    importer = Mock(side_effect=MoodleConnectionError(502, 'Moodle unavailable'))
+    monkeypatch.setattr(moodle, 'import_assignments', importer)
+    result = client.post('/api/moodle/import', json={'course_ids': [43]},
+                         headers={'Authorization': 'Bearer alice-login'})
+    assert result.status_code == 502
+    assert database['alice']['moodleSelectedCourses'] == previous

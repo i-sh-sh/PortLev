@@ -17,7 +17,13 @@ from pydantic import BaseModel, SecretStr
 
 from app.firebase import CurrentUser
 from app.moodle_client import MoodleConnectionError, check_moodle_token
-from app.moodle_token_store import MoodleTokenStoreError, delete_moodle_token, load_moodle_token, save_moodle_token
+from app.moodle_token_store import (
+    MoodleTokenStoreError,
+    delete_moodle_token,
+    load_moodle_token,
+    save_moodle_selected_courses,
+    save_moodle_token,
+)
 
 MAX_TOKEN_LENGTH = 512
 MAX_MOBILE_LINK_LENGTH = 4096
@@ -152,6 +158,8 @@ def import_selected(request: ImportRequest, user: CurrentUser, response: Respons
     try:
         token = (_validate_token(request.token) if request.token is not None
                  else load_moodle_token(user).get_secret_value())
-        return import_assignments(token, request.course_ids)
+        result = import_assignments(token, request.course_ids)
+        save_moodle_selected_courses(user, result['courses'])
+        return result
     except (MoodleConnectionError, MoodleTokenStoreError) as exc:
         raise HTTPException(exc.status_code, str(exc), headers=NO_STORE_HEADERS) from None
