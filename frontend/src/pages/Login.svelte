@@ -2,13 +2,16 @@
 <script>
   import AuthLayout from '../components/AuthLayout.svelte';
   import Icon from '../components/Icon.svelte';
+  import MoodleAuthOption from '../components/MoodleAuthOption.svelte';
   import { login } from '../lib/session.svelte.js';
+  import { handOffMoodleToken, clearMoodleHandoff } from '../lib/moodleHandoff.js';
 
   let email = $state('');
   let password = $state('');
   let showPassword = $state(false);
   let error = $state('');
   let busy = $state(false);
+  let moodleToken = $state('');
 
   async function submit(event) {
     event.preventDefault();
@@ -18,11 +21,17 @@
       return;
     }
     busy = true;
+    // Hand the Moodle link over before signing in: the moment Firebase reports the login,
+    // App.svelte leaves this page, and it opens the Moodle page instead of the dashboard.
+    const withMoodle = moodleToken.trim() !== '';
+    if (withMoodle) handOffMoodleToken(moodleToken);
     try {
       await login(email, password);
       password = '';
-      window.location.hash = '#/dashboard';
+      moodleToken = '';
+      window.location.hash = withMoodle ? '#/moodle' : '#/dashboard';
     } catch (err) {
+      clearMoodleHandoff();
       error = err.message;
     } finally {
       busy = false;
@@ -53,6 +62,8 @@
         </button>
       </div>
     </label>
+
+    <MoodleAuthOption bind:token={moodleToken} disabled={busy} after="ההתחברות" />
 
     {#if error}
       <p class="form-error" role="alert"><Icon name="info" size={16} />{error}</p>

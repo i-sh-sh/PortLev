@@ -2,7 +2,9 @@
 <script>
   import AuthLayout from '../components/AuthLayout.svelte';
   import Icon from '../components/Icon.svelte';
+  import MoodleAuthOption from '../components/MoodleAuthOption.svelte';
   import { register } from '../lib/session.svelte.js';
+  import { handOffMoodleToken } from '../lib/moodleHandoff.js';
 
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -12,6 +14,7 @@
   let showPassword = $state(false);
   let error = $state('');
   let busy = $state(false);
+  let moodleToken = $state('');
 
   function validateForm() {
     const cleanName = name.trim();
@@ -44,7 +47,14 @@
     try {
       await register(name, email, password);
       password = '';
-      window.location.hash = '#/dashboard';
+      // Optional Moodle step (עמית): the Moodle page checks the link and opens course selection.
+      if (moodleToken.trim()) {
+        handOffMoodleToken(moodleToken);
+        moodleToken = '';
+        window.location.hash = '#/moodle';
+      } else {
+        window.location.hash = '#/dashboard';
+      }
     } catch (err) {
       error = err?.message || 'ההרשמה נכשלה. נסו שוב';
     } finally {
@@ -110,6 +120,8 @@
         </button>
       </div>
     </label>
+
+    <MoodleAuthOption bind:token={moodleToken} disabled={busy} after="יצירת החשבון" />
 
     {#if error}
       <p class="form-error" role="alert"><Icon name="info" size={16} />{error}</p>

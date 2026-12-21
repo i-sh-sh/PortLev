@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { apiGet } from './lib/api.js';
   import { session } from './lib/session.svelte.js';
+  import { hasMoodleHandoff } from './lib/moodleHandoff.js';
   import Shell from './components/Shell.svelte';
   import Register from './pages/Register.svelte';
   import Login from './pages/Login.svelte';
@@ -45,7 +46,11 @@
   // logged-in users skip the login screen.
   let target = $derived.by(() => {
     if (!session.ready) return null;
-    if (publicPages[hash]) return session.user && hash === '#/login' ? '#/dashboard' : hash;
+    if (publicPages[hash]) {
+      if (!session.user || hash !== '#/login') return hash;
+      // A login with the optional Moodle field goes straight to the Moodle page.
+      return hasMoodleHandoff() ? '#/moodle' : '#/dashboard';
+    }
     if (internalPages[hash] || stepPages[hash]) return session.user ? hash : '#/login';
     return session.user ? '#/dashboard' : '#/login';
   });

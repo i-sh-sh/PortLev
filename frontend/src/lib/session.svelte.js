@@ -9,6 +9,7 @@ import {
 } from 'firebase/auth';
 import { auth, authReady } from './firebase.js';
 import { apiGet, apiPost } from './api.js';
+import { clearMoodleHandoff } from './moodleHandoff.js';
 
 export const session = $state({ user: null, ready: false, moodle: 'unknown' });
 
@@ -94,6 +95,7 @@ export async function logout() {
   await signOut(auth);
   // Clear anything the app kept in this browser (#95).
   sessionStorage.clear();
+  clearMoodleHandoff();
   // Moodle snapshots persist per user across logout.
   window.location.hash = '#/login';
 }
