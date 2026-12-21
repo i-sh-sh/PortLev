@@ -112,7 +112,7 @@
       <p>נבחרו {selected.length} מתוך {courses.length} קורסים (עד 100)</p>
       <div class="courses">
         {#each visible as course}
-          <label><input type="checkbox" value={course.id} bind:group={selected} disabled={busy} />{course.fullname} — {course.shortname}</label>
+          <label><input type="checkbox" value={course.id} bind:group={selected} disabled={busy} />{course.fullname || course.shortname}</label>
         {:else}<p>{courses.length ? 'אין קורסים התואמים לחיפוש' : 'לא נמצאו קורסים בחשבון'}</p>{/each}
       </div>
       <button class="btn-primary" disabled={busy || selected.length < 1 || selected.length > 100} onclick={importSelected}>ייבוא</button>
