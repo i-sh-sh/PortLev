@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assignmentStats } from '../src/lib/assignmentStats.js';
+import { loadMoodle, saveMoodle } from '../src/lib/moodleData.js';
 
 const now = new Date(2026, 11, 21, 12);
 const due = day => new Date(2026, 11, day, 23, 59).getTime() / 1000;
@@ -19,6 +20,26 @@ function snapshot() {
   };
 }
 
+// Same flow as the dashboard: every save fires moodle-changed and the numbers are read again.
+function openDashboard(t) {
+  const storage = new Map();
+  globalThis.localStorage = {
+    getItem: k => storage.get(k) ?? null,
+    setItem: (k, v) => storage.set(k, v),
+  };
+  globalThis.window = new EventTarget();
+  t.after(() => {
+    delete globalThis.localStorage;
+    delete globalThis.window;
+  });
+  const dashboard = { stats: null };
+  window.addEventListener('moodle-changed', () => {
+    dashboard.stats = assignmentStats(loadMoodle('user'), now);
+  });
+  saveMoodle('user', snapshot());
+  return dashboard;
+}
+
 test('counts open, urgent and submitted assignments', () => {
   assert.deepEqual(assignmentStats(snapshot(), now), { open: 5, urgent: 2, submitted: 1 });
 });
@@ -33,4 +54,23 @@ test('hidden assignments are not counted', () => {
   const data = snapshot();
   data.preferences = { 1: { hidden: true }, 6: { hidden: true } };
   assert.deepEqual(assignmentStats(data, now), { open: 4, urgent: 1, submitted: 0 });
+});
+
+test('submitting and cancelling a submission update the counts', t => {
+  const dashboard = openDashboard(t);
+  assert.deepEqual(dashboard.stats, { open: 5, urgent: 2, submitted: 1 });
+
+  saveMoodle('user', { ...loadMoodle('user'), preferences: { 1: { completed: true } } });
+  assert.deepEqual(dashboard.stats, { open: 4, urgent: 1, submitted: 2 });
+
+  saveMoodle('user', { ...loadMoodle('user'), preferences: { 1: { completed: false } } });
+  assert.deepEqual(dashboard.stats, { open: 5, urgent: 2, submitted: 1 });
+});
+
+test('a sync with a new assignment updates the counts', t => {
+  const dashboard = openDashboard(t);
+  const data = loadMoodle('user');
+  data.assignments.push({ id: 7, due: due(24), status: 'new' });
+  saveMoodle('user', data);
+  assert.deepEqual(dashboard.stats, { open: 6, urgent: 3, submitted: 1 });
 });
