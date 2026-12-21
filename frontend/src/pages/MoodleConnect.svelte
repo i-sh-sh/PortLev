@@ -5,6 +5,8 @@
   import { loadMoodle, removeMoodle, saveMoodle } from '../lib/moodleData.js';
   import { moodleErrorMessage } from '../lib/moodleErrors.js';
   import { latestSemesterCourseIds } from '../lib/moodleSemester.js';
+  import { openMoodleLogin, closeMoodleLogin } from '../lib/moodleLogin.js';
+  import { takeMoodleToken } from '../lib/moodleHandoff.js';
   let snapshot = $state(loadMoodle(session.user.uid));
   let step = $state('summary');
   let token = $state('');
@@ -14,18 +16,15 @@
   let busy = $state(false);
   let error = $state('');
   let controller;
-  let popup;
   let visible = $derived(courses.filter(c => `${c.fullname} ${c.shortname}`.toLowerCase().includes(search.toLowerCase())));
   function cancel() {
     controller?.abort(); controller = null;
     token = ''; courses = []; selected = []; search = ''; busy = false; error = ''; step = 'summary';
-    popup?.close(); popup = null;
+    closeMoodleLogin();
   }
   onDestroy(cancel);
   function openLogin() {
-    const url = 'https://moodle.jct.ac.il/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=' + crypto.getRandomValues(new Uint32Array(1))[0] + '&urlscheme=moodlemobile&confirmed=1';
-    popup = window.open(url, 'portlev-moodle', 'width=600,height=750');
-    if (!popup) popup = window.open(url, '_blank');
+    openMoodleLogin();
   }
   async function run(value = token) {
     if (busy || !value.trim()) return;
@@ -37,7 +36,7 @@
       if (active.signal.aborted || session.user?.uid !== uid) return;
       token = ''; courses = result;
       selected = latestSemesterCourseIds(result);
-      popup?.close(); popup = null; step = 'courses';
+      closeMoodleLogin(); step = 'courses';
       void refreshMoodleStatus();
     } catch (e) {
       if (!active.signal.aborted && session.user?.uid === uid) {
@@ -83,6 +82,10 @@
     const value = event.dataTransfer.getData('text/uri-list').split('\n').find(s => s && !s.startsWith('#')) || event.dataTransfer.getData('text/plain');
     token = value; run(value);
   }
+  // A link pasted in the login or register form (עמית): check it now and go to the course step.
+  // On failure the login step stays open with the error, so the student can try again.
+  const handedOver = takeMoodleToken();
+  if (handedOver) { step = 'login'; run(handedOver); }
 </script>
 
 <section class="card box">
