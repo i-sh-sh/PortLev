@@ -4,6 +4,7 @@
   import { session, refreshMoodleStatus } from '../lib/session.svelte.js';
   import { loadMoodle, removeMoodle, saveMoodle } from '../lib/moodleData.js';
   import { moodleErrorMessage } from '../lib/moodleErrors.js';
+  import { latestSemesterCourseIds } from '../lib/moodleSemester.js';
   let snapshot = $state(loadMoodle(session.user.uid));
   let step = $state('summary');
   let token = $state('');
@@ -35,7 +36,7 @@
       const result = await apiPost('/api/moodle/courses', { token: value }, active.signal);
       if (active.signal.aborted || session.user?.uid !== uid) return;
       token = ''; courses = result;
-      selected = (snapshot?.courses || []).map(c => c.id).filter(id => result.some(c => c.id === id));
+      selected = latestSemesterCourseIds(result);
       popup?.close(); popup = null; step = 'courses';
       void refreshMoodleStatus();
     } catch (e) {
