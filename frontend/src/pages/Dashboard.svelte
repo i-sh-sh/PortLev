@@ -1,18 +1,31 @@
 <!-- ישראל: מונים #30. עמית: דחיפות #31, פרטי מטלה #32 -->
-<!-- Layout from the prototype. The numbers and lists are empty until assignments are
-     imported from Moodle (docs/firestore-schema.md, "assignments"). -->
+<!-- Layout from the prototype. The counters are empty until assignments are imported from Moodle. -->
 <script>
+  import { onMount } from 'svelte';
   import MoodleAssignments from '../components/MoodleAssignments.svelte';
   import Icon from '../components/Icon.svelte';
   import { session } from '../lib/session.svelte.js';
+  import { loadMoodle } from '../lib/moodleData.js';
+  import { assignmentStats } from '../lib/assignmentStats.js';
 
   const today = new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
 
-  const stats = [
-    { label: 'שיעורים היום', icon: 'calendar', tone: 'green', hint: 'יופיע אחרי הגדרת המערכת' },
-    { label: 'מטלות פתוחות', icon: 'tasks', tone: 'amber', hint: 'יופיע אחרי ייבוא מהמודל' },
-    { label: 'הוגשו השבוע', icon: 'check', tone: 'violet', hint: 'יופיע אחרי ייבוא מהמודל' },
-  ];
+  let snapshot = $state(loadMoodle(session.user.uid));
+  // Fired after every import, submission mark or hide, so the cards update without a reload.
+  onMount(() => {
+    const refresh = () => snapshot = loadMoodle(session.user.uid);
+    window.addEventListener('moodle-changed', refresh);
+    return () => window.removeEventListener('moodle-changed', refresh);
+  });
+
+  let counts = $derived(assignmentStats(snapshot));
+  const noImport = 'יופיע אחרי ייבוא מהמודל';
+  let stats = $derived([
+    { label: 'שיעורים היום', icon: 'calendar', tone: 'green', value: null, hint: 'יופיע אחרי הגדרת המערכת' },
+    { label: 'מטלות פתוחות', icon: 'tasks', tone: 'amber', value: snapshot && counts.open, hint: snapshot ? 'עוד לא הוגשו' : noImport },
+    { label: 'מטלות דחופות', icon: 'clock', tone: 'blue', value: snapshot && counts.urgent, hint: snapshot ? 'להגשה ב-7 הימים הקרובים' : noImport },
+    { label: 'מטלות שהוגשו', icon: 'check', tone: 'violet', value: snapshot && counts.submitted, hint: snapshot ? 'לפי Moodle והסימון שלך' : noImport },
+  ]);
 </script>
 
 <section class="hello">
@@ -21,18 +34,13 @@
 </section>
 
 <section class="stats">
-  {#each stats as s}
+  {#each stats as s (s.label)}
     <article class="card stat">
       <div class="stat-head"><span>{s.label}</span><span class="badge {s.tone}"><Icon name={s.icon} size={16} /></span></div>
-      <strong>—</strong>
+      <strong>{s.value ?? '—'}</strong>
       <small>{s.hint}</small>
     </article>
   {/each}
-  <article class="card stat">
-    <div class="stat-head"><span>היום</span><span class="badge blue"><Icon name="clock" size={16} /></span></div>
-    <strong class="date">{today}</strong>
-    <small>&nbsp;</small>
-  </article>
 </section>
 
 <MoodleAssignments />
@@ -69,7 +77,6 @@
   .stat { padding: 18px; display: grid; gap: 10px; }
   .stat-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); font-weight: 500; }
   .stat strong { font-size: 32px; font-weight: 800; color: var(--ink); line-height: 1; }
-  .stat strong.date { font-size: 18px; line-height: 1.3; }
   .stat small { font-size: 12px; color: #98a39b; }
   .badge { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; }
   .badge.green { background: var(--green-soft); color: #2e624c; }
