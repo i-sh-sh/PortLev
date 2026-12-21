@@ -1,5 +1,6 @@
 <script>
   import { onDestroy } from 'svelte';
+  import MoodleDisconnect from '../components/MoodleDisconnect.svelte';
   import { apiPost } from '../lib/api.js';
   import { session, refreshMoodleStatus } from '../lib/session.svelte.js';
   import { loadMoodle, removeMoodle, saveMoodle } from '../lib/moodleData.js';
@@ -95,8 +96,9 @@
     {#if snapshot.partial}<p role="status">הייבוא חלקי: Moodle החזיר אזהרות או שחסרים נתונים מחלק מהקורסים.</p>{/if}
   {/if}
   {#if step === 'summary'}
-    <button class="btn-primary" onclick={() => { step = 'login'; }}>{snapshot ? 'עדכון הייבוא' : 'חיבור Moodle'}</button>
-    {#if snapshot}<button onclick={() => { removeMoodle(session.user.uid); snapshot = null; }}>הסרת הייבוא המקומי</button>{/if}
+    <MoodleDisconnect bind:busy />
+    <button class="btn-primary" disabled={busy} onclick={() => { step = 'login'; }}>{snapshot && session.moodle !== 'none' ? 'עדכון הייבוא' : 'חיבור Moodle'}</button>
+    {#if snapshot}<button disabled={busy} onclick={() => { removeMoodle(session.user.uid); snapshot = null; }}>הסרת הייבוא המקומי</button>{/if}
     <a href="#/dashboard">חזרה לאתר</a>
   {:else}
     {#if step === 'login'}
