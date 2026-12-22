@@ -1,4 +1,6 @@
 """personal assignment hiding preferences, independent of moodle data."""
+import logging
+
 from fastapi import APIRouter, HTTPException, Response
 from google.cloud import firestore
 from pydantic import BaseModel, Field, StrictBool
@@ -8,6 +10,7 @@ from app.firebase import CurrentUser, get_db
 router = APIRouter(prefix='/api/moodle/preferences', tags=['moodle'])
 HIDDEN_FIELD = 'moodleHiddenAssignmentIds'
 NO_STORE_HEADERS = {'Cache-Control': 'no-store'}
+log = logging.getLogger('uvicorn.error')
 
 
 class HiddenRequest(BaseModel):
@@ -28,7 +31,8 @@ def get_hidden(user: CurrentUser, response: Response):
     try:
         document = get_db().collection('users').document(user.uid)
         return {'hidden_ids': _hidden_ids(document)}
-    except Exception:
+    except Exception as exc:
+        log.warning('Could not load hidden assignment ids: %s', type(exc).__name__)
         raise HTTPException(503, 'לא ניתן לטעון את העדפות ההסתרה.', headers=NO_STORE_HEADERS) from None
 
 
@@ -41,5 +45,6 @@ def update_hidden(request: HiddenRequest, user: CurrentUser, response: Response)
         change = firestore.ArrayUnion([request.assignment_id]) if request.hidden else firestore.ArrayRemove([request.assignment_id])
         document.set({HIDDEN_FIELD: change}, merge=True)
         return {'hidden_ids': _hidden_ids(document)}
-    except Exception:
+    except Exception as exc:
+        log.warning('Could not update hidden assignment ids: %s', type(exc).__name__)
         raise HTTPException(503, 'לא ניתן לשמור את העדפות ההסתרה.', headers=NO_STORE_HEADERS) from None

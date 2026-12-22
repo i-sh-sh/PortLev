@@ -26,6 +26,14 @@
   let hiddenError = $state('');
   let mounted = false;
 
+  function hiddenErrorMessage(error, action) {
+    if (error?.status === 401) return 'יש להתחבר מחדש לאתר כדי לעדכן את העדפות ההסתרה.';
+    if (error?.status === 404) return 'שירות ההסתרה אינו זמין בשרת.';
+    if (error?.status === 422) return 'מזהה המטלה אינו תקין. נסו לעדכן את הייבוא.';
+    if (error?.status === 503) return 'לא ניתן לגשת להעדפות ההסתרה בשרת. נסו שוב.';
+    return `לא ניתן ${action} את העדפות ההסתרה. נסו שוב.`;
+  }
+
   function applyHidden(ids) {
     hiddenIds = ids;
     cacheHiddenIds(uid, ids);
@@ -40,22 +48,22 @@
     try {
       const result = await apiGet('/api/moodle/preferences/hidden');
       if (mounted && session.user?.uid === uid) applyHidden(result.hidden_ids);
-    } catch {
-      if (mounted && session.user?.uid === uid) hiddenError = 'לא ניתן לטעון את העדפות ההסתרה. נסו שוב.';
+    } catch (error) {
+      if (mounted && session.user?.uid === uid) hiddenError = hiddenErrorMessage(error, 'לטעון');
     } finally {
       hiddenBusy = false;
     }
   }
 
   async function setHidden(id, hidden) {
-    if (hiddenBusy || !hiddenReady || session.user?.uid !== uid) return;
+    if (hiddenBusy || session.user?.uid !== uid) return;
     hiddenBusy = true;
     hiddenError = '';
     try {
       const result = await apiPost('/api/moodle/preferences/hidden', { assignment_id: id, hidden });
       if (mounted && session.user?.uid === uid) applyHidden(result.hidden_ids);
-    } catch {
-      if (mounted && session.user?.uid === uid) hiddenError = 'לא ניתן לשמור את העדפות ההסתרה. נסו שוב.';
+    } catch (error) {
+      if (mounted && session.user?.uid === uid) hiddenError = hiddenErrorMessage(error, 'לשמור');
     } finally {
       hiddenBusy = false;
     }
@@ -90,7 +98,7 @@
     {#if snapshot.partial}<p role="status">הייבוא חלקי. אפשר לנסות לעדכן אותו דרך חיבור Moodle.</p>{/if}
     <div class="filters" role="group" aria-label="תצוגת מטלות">
       <button type="button" aria-pressed={!showHidden} onclick={() => { showHidden = false; }}>מטלות גלויות</button>
-      <button type="button" aria-pressed={showHidden} onclick={() => { showHidden = true; }}>מטלות מוסתרות ({hiddenAssignments.length})</button>
+      <button type="button" aria-pressed={showHidden} onclick={() => { showHidden = true; }}>מטלות מוסתרות</button>
     </div>
     {#if hiddenError}<p role="alert">{hiddenError} <button type="button" disabled={hiddenBusy} onclick={refreshHidden}>נסה שוב</button></p>{/if}
     {#if filterable && !showHidden}
@@ -129,7 +137,7 @@
               </span>
             </div>
             <footer class="assignment-actions">
-              <button type="button" class="hide" disabled={hiddenBusy || !hiddenReady} onclick={() => setHidden(a.id, !showHidden)}>
+              <button type="button" class="hide" disabled={hiddenBusy} onclick={() => setHidden(a.id, !showHidden)}>
                 <Icon name="eyeOff" size={14} />
                 {showHidden ? 'החזרה לרשימה' : 'הסתרה'}
               </button>
