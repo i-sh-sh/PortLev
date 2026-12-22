@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   activeFilters, assignmentSections, daysLeft, defaultView, dueLabel, filterAssignments,
-  termOptions, urgencyOf, validView,
+  statusOf, termOptions, urgencyOf, validView,
 } from '../src/lib/assignmentView.js';
 import { assignmentStats } from '../src/lib/assignmentStats.js';
 import { courseTerm, courseTitle, hebrewYear } from '../src/lib/moodleSemester.js';
@@ -32,8 +32,8 @@ const sections = change => assignmentSections(list, view(change), context)
 
 test('urgency counts calendar days: today through the next 7 days', () => {
   const at = (day, ...time) => urgencyOf({ due: due(day, ...time) }, false, now);
-  assert.equal(at(21, 23, 59), 'check');
-  assert.equal(at(22, 14, 59), 'check'); // passed earlier today
+  assert.equal(at(21, 23, 59), 'past');
+  assert.equal(at(22, 14, 59), 'past'); // passed earlier today
   assert.equal(at(22, 15, 1), 'urgent');
   assert.equal(at(28, 23, 59), 'urgent');
   assert.equal(at(29, 0, 0), 'later');
@@ -41,16 +41,17 @@ test('urgency counts calendar days: today through the next 7 days', () => {
   assert.equal(urgencyOf({ due: due(22) }, true, now), 'done');
 });
 
-test('late only when Moodle says it was not submitted; old after a month', () => {
-  const passed = (status, day = 20) => urgencyOf({ due: due(day), status }, status === 'submitted', now);
-  assert.deepEqual(['new', 'draft', 'reopened', 'unknown', 'submitted'].map(s => passed(s)),
-    ['overdue', 'overdue', 'overdue', 'check', 'done']);
-  assert.equal(passed('new', -8), 'overdue'); // 30 days ago
-  assert.equal(passed('new', -9), 'old');
-  assert.equal(passed('unknown', -9), 'old');
-  const late = (day, ...time) => dueLabel({ due: due(day, ...time), status: 'draft' }, now);
-  assert.deepEqual([late(22, 9, 0), late(21), late(20), late(17), late(24)],
-    ['באיחור מהיום', 'באיחור מאתמול', 'באיחור של יומיים', 'באיחור של 5 ימים', 'עוד יומיים']);
+test('late is a submission status, only when Moodle says it was not submitted', () => {
+  const all = ['new', 'draft', 'reopened', 'unknown', 'submitted', 'something new'];
+  const on = day => all.map(status => statusOf({ due: due(day), status }, now));
+  assert.deepEqual(on(20), ['late', 'late', 'reopened', 'unknown', 'submitted', 'unknown']);
+  assert.deepEqual(on(24), ['new', 'draft', 'reopened', 'unknown', 'submitted', 'unknown']);
+  assert.equal(statusOf({ due: null, status: 'new' }, now), 'new');
+});
+
+test('a passed assignment becomes old after a month', () => {
+  assert.equal(urgencyOf({ due: due(-8), status: 'new' }, false, now), 'past'); // 30 days ago
+  assert.equal(urgencyOf({ due: due(-9), status: 'new' }, false, now), 'old');
 });
 
 test('the urgent section shows the same number as the dashboard counter', () => {
@@ -82,22 +83,22 @@ test('due labels', () => {
 
 test('by default only the urgent section is open, nearest first', () => {
   assert.deepEqual(sections(), [
-    ['urgent', [2, 1], true], ['overdue', [7], false], ['later', [3], false], ['none', [5], false],
-    ['check', [4], false], ['done', [6], false],
+    ['urgent', [2, 1], true], ['later', [3], false], ['none', [5], false],
+    ['past', [4, 7], false], ['done', [6], false],
   ]);
 });
 
 test('reversed urgency starts with the oldest', () => {
   assert.deepEqual(sections({ reverse: true }).map(([key, items]) => [key, items]), [
-    ['check', [4]], ['overdue', [7]], ['later', [3]], ['urgent', [1, 2]], ['none', [5]], ['done', [6]],
+    ['past', [7, 4]], ['later', [3]], ['urgent', [1, 2]], ['none', [5]], ['done', [6]],
   ]);
   assert.equal(sections({ reverse: true })[0][2], true);
 });
 
 test('by time: one open list from the most urgent to the least, and back', () => {
-  assert.deepEqual(sections({ sort: 'due' }), [['all', [2, 1, 7, 3, 5, 4, 6], true]]);
+  assert.deepEqual(sections({ sort: 'due' }), [['all', [2, 1, 3, 5, 4, 7, 6], true]]);
   // Reversed: the old ones, then from the farthest date to the nearest. Submitted stay last.
-  assert.deepEqual(sections({ sort: 'due', reverse: true }), [['all', [4, 7, 3, 1, 2, 5, 6], true]]);
+  assert.deepEqual(sections({ sort: 'due', reverse: true }), [['all', [7, 4, 3, 1, 2, 5, 6], true]]);
 });
 
 test('sorting by course, both directions', () => {
@@ -122,7 +123,8 @@ test('filters by course, term, range, urgency and text, also together', () => {
   assert.deepEqual(ids({ term: '5786' }), [3, 4, 7]);
   assert.deepEqual(ids({ days: 1 }), [2]);
   assert.deepEqual(ids({ urgentOnly: true }), [1, 2]);
-  assert.deepEqual(['missing', 'draft', 'submitted', 'unknown'].map(status => ids({ status })), [[1, 2, 3, 5, 7], [], [6], [4]]);
+  assert.deepEqual(['missing', 'late', 'reopened', 'draft', 'submitted', 'unknown'].map(status => ids({ status })),
+    [[1, 2, 3, 5, 7], [7], [], [], [6], [4]]);
   assert.deepEqual(ids({ query: ' אוטומטים ' }), [3, 4, 7]);
   assert.deepEqual(ids({ term: '5787', query: 'תרגיל 2' }), [2]);
   assert.equal(activeFilters(view({ term: '5787', query: ' ', sort: 'due' })), 1);

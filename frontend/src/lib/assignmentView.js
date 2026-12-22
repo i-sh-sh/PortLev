@@ -14,17 +14,25 @@ export function daysLeft(assignment, now = new Date()) {
   return Math.round((midnight(new Date(assignment.due * 1000)) - midnight(now)) / DAY_MS);
 }
 
-// Moodle's own answer. 'unknown' means it did not tell us, so we never call that one late.
+// Moodle's own answer, plus 'late'. In Moodle, 'draft' is work that was saved but never sent,
+// and 'reopened' is a new attempt that the lecturer opened.
 export const statusLabels = {
-  submitted: 'הוגשה', draft: 'טיוטה, עוד לא הוגשה', new: 'לא הוגשה',
-  reopened: 'נפתחה להגשה מחדש', unknown: 'מצב הגשה לא ידוע',
+  submitted: 'הוגשה', new: 'לא הוגשה', late: 'באיחור', reopened: 'נפתחה להגשה מחדש',
+  draft: 'ההגשה לא הושלמה', unknown: 'מצב הגשה לא ידוע',
 };
-const notSubmitted = a => ['new', 'draft', 'reopened'].includes(a.status);
+// Late only when Moodle confirmed it was not submitted, so never for 'unknown' or a reopened one.
+const isLate = (a, now) => ['new', 'draft'].includes(a.status) && hasPassed(a, now);
+export function statusOf(assignment, now = new Date()) {
+  if (isLate(assignment, now)) return 'late';
+  return Object.hasOwn(statusLabels, assignment.status) ? assignment.status : 'unknown';
+}
 export const statusFilters = {
-  missing: { label: 'עוד לא הוגשו', match: notSubmitted },
-  draft: { label: 'טיוטות', match: a => a.status === 'draft' },
+  missing: { label: 'עוד לא הוגשו', match: a => ['new', 'draft', 'reopened'].includes(a.status) },
+  late: { label: 'באיחור', match: isLate },
+  reopened: { label: 'הגשה מחדש', match: a => a.status === 'reopened' },
+  draft: { label: 'ההגשה לא הושלמה', match: a => a.status === 'draft' },
   submitted: { label: 'הוגשו', match: a => a.status === 'submitted' },
-  unknown: { label: 'לא ידוע', match: a => !notSubmitted(a) && a.status !== 'submitted' },
+  unknown: { label: 'לא ידוע', match: (a, now) => statusOf(a, now) === 'unknown' },
 };
 const OLD_DAYS = 30; // after a month a missed assignment moves out of the way
 
@@ -33,23 +41,19 @@ export function urgencyOf(assignment, done, now = new Date()) {
   if (done) return 'done';
   const days = daysLeft(assignment, now);
   if (days === null) return 'none';
-  if (hasPassed(assignment, now)) {
-    if (days < -OLD_DAYS) return 'old';
-    return notSubmitted(assignment) ? 'overdue' : 'check';
-  }
+  if (hasPassed(assignment, now)) return days < -OLD_DAYS ? 'old' : 'past';
   return days < URGENT_DAYS ? 'urgent' : 'later';
 }
 
-// Says "late" only when Moodle confirmed it was not submitted; otherwise only that the date passed.
+// Neutral wording for the past; whether it is late is part of the submission status.
 export function dueLabel(assignment, now = new Date()) {
   const days = daysLeft(assignment, now);
   if (days === null || days < -OLD_DAYS) return '';
-  const late = notSubmitted(assignment);
-  if (days === 0) return !hasPassed(assignment, now) ? 'היום' : late ? 'באיחור מהיום' : 'המועד עבר היום';
+  if (days === 0) return hasPassed(assignment, now) ? 'המועד עבר היום' : 'היום';
   if (days === 1) return 'מחר';
-  if (days === -1) return late ? 'באיחור מאתמול' : 'עבר אתמול';
+  if (days === -1) return 'עבר אתמול';
   const count = Math.abs(days) === 2 ? 'יומיים' : `${Math.abs(days)} ימים`;
-  return days > 0 ? `עוד ${count}` : late ? `באיחור של ${count}` : `עבר לפני ${count}`;
+  return days > 0 ? `עוד ${count}` : `עבר לפני ${count}`;
 }
 
 export const defaultView = Object.freeze({
@@ -89,7 +93,7 @@ export function filterAssignments(assignments, view, { courses, isDone, now = ne
     const course = byId.get(String(a.courseId));
     return (!view.courseId || String(a.courseId) === view.courseId)
       && (!view.term || (course && inTerm(course, view.term)))
-      && (!view.status || statusFilters[view.status].match(a))
+      && (!view.status || statusFilters[view.status].match(a, now))
       && (!view.urgentOnly || urgencyOf(a, isDone(a), now) === 'urgent')
       && (!query || `${a.name} ${course?.fullname ?? ''}`.toLowerCase().includes(query));
   });
@@ -104,16 +108,15 @@ const byDue = direction => (a, b) => {
 
 const urgencySections = {
   urgent: { title: 'הכי דחופות לשבוע הקרוב', direction: 1 },
-  overdue: { title: 'באיחור, עוד לא הוגשו', direction: -1 },
   later: { title: 'בהמשך', direction: 1 },
   none: { title: 'בלי מועד הגשה', direction: 1 },
-  check: { title: 'המועד עבר, לבדוק אם הוגשו', direction: -1 },
+  past: { title: 'המועד עבר', direction: -1 },
   old: { title: 'ישנות, לפני יותר מחודש', direction: -1 },
   done: { title: 'הוגשו', direction: -1 },
 };
-const urgencyOrder = ['urgent', 'overdue', 'later', 'none', 'check', 'old', 'done'];
+const urgencyOrder = ['urgent', 'later', 'none', 'past', 'old', 'done'];
 // Reversed: the old ones first, then from the farthest date to the nearest.
-const reversedOrder = ['old', 'check', 'overdue', 'later', 'urgent', 'none', 'done'];
+const reversedOrder = ['old', 'past', 'later', 'urgent', 'none', 'done'];
 
 function groupByUrgency(assignments, { isDone, now }, turn = 1) {
   const groups = Object.fromEntries(urgencyOrder.map(key => [key, []]));

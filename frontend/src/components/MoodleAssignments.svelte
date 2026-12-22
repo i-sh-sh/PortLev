@@ -9,7 +9,7 @@
   import { loadHiddenIds, cacheHiddenIds, hasHiddenCache, splitByHidden } from '../lib/moodleHidden.js';
   import { assignmentStats } from '../lib/assignmentStats.js';
   import {
-    assignmentSections, daysLeft, defaultView, dueLabel, filterAssignments, statusLabels, urgencyOf, validView,
+    assignmentSections, daysLeft, defaultView, dueLabel, filterAssignments, statusLabels, statusOf, urgencyOf, validView,
   } from '../lib/assignmentView.js';
   import { courseTitle } from '../lib/moodleSemester.js';
   import { canRefresh } from '../lib/moodleRefresh.js';
@@ -107,14 +107,7 @@
   let sections = $derived(assignmentSections(visible, view, context).filter(s => filterable || s.key === 'urgent'));
   let stats = $derived(assignmentStats(snapshot, now, hiddenIds));
 
-  const ofUrgency = key => shown.filter(a => urgencyOf(a, isSubmitted(a), now) === key);
-  let late = $derived(ofUrgency('overdue').length);
-  let next = $derived(ofUrgency('later').sort((a, b) => a.due - b.due)[0]);
-
-  // From the dashboard straight to the open "late" section.
-  function openLate() {
-    try { sessionStorage.setItem(viewKey, JSON.stringify({ view: defaultView, toggled: { overdue: true } })); } catch { /* the list still opens */ }
-  }
+  let next = $derived(shown.filter(a => urgencyOf(a, isSubmitted(a), now) === 'later').sort((a, b) => a.due - b.due)[0]);
 
   const isOpen = (key, start) => toggled[key] ?? start;
   // Another sort or filter starts from its own default, without old open/closed choices.
@@ -123,7 +116,7 @@
 
 {#snippet card(a, isHidden = false)}
   {@const submitted = isSubmitted(a)}
-  {@const status = Object.hasOwn(statusLabels, a.status) ? a.status : 'unknown'}
+  {@const status = statusOf(a, now)}
   {@const urgency = urgencyOf(a, submitted, now)}
   {@const due = a.due ? new Date(a.due * 1000) : null}
   {@const label = submitted ? '' : dueLabel(a, now)}
@@ -134,7 +127,7 @@
     </div>
     <div class="assignment-details">
       {#if label}
-        <span class="days" class:urgent={urgency === 'urgent'} class:soon={urgency === 'overdue' || (urgency === 'urgent' && daysLeft(a, now) <= 1)}>{label}</span>
+        <span class="days" class:urgent={urgency === 'urgent'} class:soon={urgency === 'urgent' && daysLeft(a, now) <= 1}>{label}</span>
       {/if}
       <div class="due-date">
         <Icon name="calendar" size={14} />
@@ -174,11 +167,11 @@
     <h3 class="group-title">
       <button type="button" aria-expanded={open} onclick={() => { toggled[key] = !open; }}>
         <span class="chevron" class:open><Icon name="chevron" size={16} /></span>
-        {title}<span class="count" class:late={key === 'overdue'}>{items.length}</span>
+        {title}<span class="count">{items.length}</span>
       </button>
     </h3>
     {#if open}
-      {#if key === 'check'}<p class="quiet">Moodle לא מסר אם המטלות האלה הוגשו. כדאי לפתוח אותן שם ולבדוק.</p>{/if}
+      {#if key === 'past' && items.some(a => statusOf(a, now) === 'unknown')}<p class="quiet">על חלק מהמטלות Moodle לא מסר אם הוגשו. כדאי לפתוח אותן שם ולבדוק.</p>{/if}
       {#if key === 'hidden'}
         <button type="button" class="restore-all" disabled={hiddenBusy} onclick={() => restoreAll(items)}>החזרת כולן לרשימה</button>
       {/if}
@@ -193,7 +186,7 @@
   <h2>{filterable ? 'מטלות והגשות' : 'הכי דחופות לשבוע הקרוב'}</h2>
   {#if snapshot}
     {#if filterable}
-      <p>{stats.urgent} דחופות · {#if late}<strong class="late-text">{late} באיחור</strong>{' · '}{/if}{stats.open} פתוחות בסך הכול</p>
+      <p>{stats.urgent} דחופות · {stats.open} פתוחות בסך הכול</p>
     {/if}
     {#if snapshot.partial}<p role="status">הייבוא חלקי. אפשר לנסות שוב עם "עדכון נתונים".</p>{/if}
     {#if hiddenError}<p role="alert">{hiddenError} <button type="button" class="retry" disabled={hiddenBusy} onclick={refreshHidden}>נסה שוב</button></p>{/if}
@@ -214,9 +207,6 @@
       {#if sections[0]?.items.length}
         <div class="assignment-grid">{#each sections[0].items as a (a.id)}{@render card(a)}{/each}</div>
       {:else}{@render nothingUrgent()}{/if}
-      {#if late}
-        <a class="late-link" href="#/assignments" onclick={openLate}><Icon name="alert" size={16} />{late === 1 ? 'מטלה אחת באיחור' : `${late} מטלות באיחור`}, עוד לא הוגשו</a>
-      {/if}
       <a class="all-link" href="#/assignments">לכל המטלות ({shown.length})</a>
     {/if}
     <small>ההסתרה משפיעה על האתר בלבד.</small>
@@ -277,10 +267,6 @@
   .chevron { display: grid; transform: rotate(90deg); transition: transform .15s; }
   .chevron.open { transform: none; }
   .count { padding: 1px 9px; border-radius: 99px; background: var(--green-soft); color: var(--green-dark); font-size: 12px; }
-  .count.late { background: #fbe4e4; color: var(--danger); }
-  .late-text { color: var(--danger); }
-  .late-link { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 9px; background: #fbe4e4; color: var(--danger); font-size: 14px; font-weight: 700; }
-  .late-link:hover { text-decoration: underline; }
   .next { color: var(--green); font-weight: 700; text-decoration: underline; }
   .quiet { color: var(--muted); font-size: 14px; }
   .restore-all { justify-self: start; padding: 6px 12px; border: 1px solid #cfe0d2; border-radius: 9px; background: var(--green-tint); color: var(--green); font-size: 13px; font-weight: 700; }
