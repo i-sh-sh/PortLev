@@ -7,7 +7,7 @@
   import { apiGet, apiPost } from '../lib/api.js';
   import { loadHiddenIds, cacheHiddenIds, splitByHidden } from '../lib/moodleHidden.js';
 
-  let { filterable = false } = $props();
+  let { filterable = false, onHiddenChange = () => {} } = $props();
   const ranges = [
     { days: 0, label: 'הכול' },
     { days: 1, label: 'היום' },
@@ -30,6 +30,7 @@
     hiddenIds = ids;
     cacheHiddenIds(uid, ids);
     hiddenReady = true;
+    onHiddenChange(ids);
   }
 
   async function refreshHidden() {
