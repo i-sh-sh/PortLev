@@ -13,6 +13,7 @@
   } from '../lib/assignmentView.js';
   import { courseTitle } from '../lib/moodleSemester.js';
   import { canRefresh } from '../lib/moodleRefresh.js';
+  import { lastUpdatedLabel, refreshTimes } from '../lib/moodleAutoRefresh.js';
   import { moodleSync, refreshMoodle } from '../lib/moodleSync.svelte.js';
 
   let { filterable = false, onHiddenChange = () => {} } = $props();
@@ -107,6 +108,11 @@
   let sections = $derived(assignmentSections(visible, view, context).filter(s => filterable || s.key === 'urgent'));
   let stats = $derived(assignmentStats(snapshot, now, hiddenIds));
 
+  // The time is kept outside Svelte, so read it again when a refresh ends and on every tick.
+  let updated = $derived.by(() => {
+    void moodleSync.busy;
+    return lastUpdatedLabel(refreshTimes(uid).succeededAt, now);
+  });
   let next = $derived(shown.filter(a => urgencyOf(a, isSubmitted(a), now) === 'later').sort((a, b) => a.due - b.due)[0]);
 
   const isOpen = (key, start) => toggled[key] ?? start;
@@ -188,7 +194,7 @@
     {#if filterable}
       <p>{stats.urgent} דחופות · {stats.open} פתוחות בסך הכול</p>
     {/if}
-    {#if snapshot.partial}<p role="status">הייבוא חלקי. אפשר לנסות שוב עם "עדכון נתונים".</p>{/if}
+    {#if updated}<p class="quiet">עודכן לאחרונה: {updated}</p>{/if}
     {#if hiddenError}<p role="alert">{hiddenError} <button type="button" class="retry" disabled={hiddenBusy} onclick={refreshHidden}>נסה שוב</button></p>{/if}
     {#if !hiddenReady && hiddenBusy}
       <p role="status">טוען העדפות הסתרה...</p>
