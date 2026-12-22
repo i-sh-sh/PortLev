@@ -11,7 +11,8 @@ import { auth, authReady } from './firebase.js';
 import { apiGet, apiPost } from './api.js';
 import { clearMoodleHandoff } from './moodleHandoff.js';
 
-export const session = $state({ user: null, ready: false, moodle: 'unknown' });
+// `session.freshLogin` is true from a login in this tab until the page frame has seen it (#223).
+export const session = $state({ user: null, ready: false, moodle: 'unknown', freshLogin: false });
 
 onAuthStateChanged(auth, (user) => {
   session.user = user ? { uid: user.uid, email: user.email } : null;
@@ -59,15 +60,19 @@ function loginErrorMessage(err) {
 
 export async function login(email, password) {
   await authReady;
+  // Set before signing in: the internal pages open the moment Firebase reports the login.
+  session.freshLogin = true;
   try {
     await signInWithEmailAndPassword(auth, email.trim(), password);
   } catch (err) {
+    session.freshLogin = false;
     throw new Error(loginErrorMessage(err));
   }
   try {
     // Make sure our server accepts the login too, before opening the dashboard.
     return applyProfile(await apiGet('/api/auth/me'));
   } catch {
+    session.freshLogin = false;
     await signOut(auth);
     throw new Error('השרת לא זמין כרגע. נסו שוב בעוד רגע');
   }

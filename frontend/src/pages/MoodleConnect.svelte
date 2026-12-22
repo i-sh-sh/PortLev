@@ -7,6 +7,7 @@
   import { latestSemesterCourseIds } from '../lib/moodleSemester.js';
   import { openMoodleLogin, closeMoodleLogin } from '../lib/moodleLogin.js';
   import { takeMoodleToken } from '../lib/moodleHandoff.js';
+  import { noteSuccess } from '../lib/moodleAutoRefresh.js';
   let snapshot = $state(loadMoodle(session.user.uid));
   let step = $state('summary');
   let token = $state('');
@@ -70,6 +71,7 @@
         return;
       }
       snapshot = next;
+      noteSuccess(uid); // a new import is already up to date (#223)
       window.location.hash = '#/assignments';
     } catch (e) {
       if (!active.signal.aborted && session.user?.uid === uid) {
