@@ -11,7 +11,6 @@ const snapshot = () => ({
     { id: 1, courseId: 10, name: 'one', due: 100, status: 'submitted' },
     { id: 2, courseId: 20, name: 'two', due: 200, status: 'new' },
   ],
-  preferences: { 2: { hidden: true } },
   partial: false,
 });
 const answer = (assignments, partial = false) => ({ courses: snapshot().courses, assignments, partial });
@@ -31,7 +30,7 @@ function browser(t) {
   saveMoodle(uid, snapshot());
 }
 
-test('new data replaces the old, and the student preferences stay', () => {
+test('new data replaces the old', () => {
   const merged = mergeRefresh(snapshot(), answer([
     { id: 1, courseId: 10, name: 'one', due: 150, status: 'submitted' },
     { id: 2, courseId: 20, name: 'two', due: 200, status: 'submitted' },
@@ -39,7 +38,6 @@ test('new data replaces the old, and the student preferences stay', () => {
   ]));
   assert.deepEqual(merged.assignments.map(a => [a.id, a.due, a.status]),
     [[1, 150, 'submitted'], [2, 200, 'submitted'], [3, 300, 'new']]);
-  assert.deepEqual(merged.preferences, { 2: { hidden: true } });
 });
 
 test('an assignment deleted in Moodle disappears', () => {
@@ -72,13 +70,9 @@ test('the request carries only the chosen course ids, never a token', async t =>
   assert.deepEqual(calls, [['/api/moodle/import', { course_ids: [10, 20] }]]);
 });
 
-test('a mark made while the refresh is running is kept', async t => {
-  browser(t);
-  await refreshImport(uid, async () => {
-    saveMoodle(uid, { ...loadMoodle(uid), preferences: { 1: { completed: false } } });
-    return answer(snapshot().assignments);
-  });
-  assert.deepEqual(loadMoodle(uid).preferences, { 1: { completed: false } });
+test('marks saved in the browser by older versions are dropped', () => {
+  const old = { ...snapshot(), preferences: { 1: { completed: false } } };
+  assert.equal('preferences' in mergeRefresh(old, answer(snapshot().assignments)), false);
 });
 
 test('a failed refresh leaves the saved data as it was', async t => {

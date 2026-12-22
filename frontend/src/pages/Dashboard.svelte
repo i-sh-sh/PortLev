@@ -6,25 +6,27 @@
   import Icon from '../components/Icon.svelte';
   import { session } from '../lib/session.svelte.js';
   import { loadMoodle } from '../lib/moodleData.js';
+  import { loadHiddenIds } from '../lib/moodleHidden.js';
   import { assignmentStats } from '../lib/assignmentStats.js';
 
   const today = new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
 
   let snapshot = $state(loadMoodle(session.user.uid));
-  // Fired after every import, submission mark or hide, so the cards update without a reload.
+  let hiddenIds = $state(loadHiddenIds(session.user.uid));
+  // Update the cards whenever Moodle data is imported or removed.
   onMount(() => {
     const refresh = () => snapshot = loadMoodle(session.user.uid);
     window.addEventListener('moodle-changed', refresh);
     return () => window.removeEventListener('moodle-changed', refresh);
   });
 
-  let counts = $derived(assignmentStats(snapshot));
+  let counts = $derived(assignmentStats(snapshot, new Date(), hiddenIds));
   const noImport = 'יופיע אחרי ייבוא מהמודל';
   let stats = $derived([
     { label: 'שיעורים היום', icon: 'calendar', tone: 'green', value: null, hint: 'יופיע אחרי הגדרת המערכת' },
     { label: 'מטלות פתוחות', icon: 'tasks', tone: 'amber', value: snapshot && counts.open, hint: snapshot ? 'עוד לא הוגשו' : noImport },
     { label: 'מטלות דחופות', icon: 'clock', tone: 'blue', value: snapshot && counts.urgent, hint: snapshot ? 'להגשה ב-7 הימים הקרובים' : noImport },
-    { label: 'מטלות שהוגשו', icon: 'check', tone: 'violet', value: snapshot && counts.submitted, hint: snapshot ? 'לפי Moodle והסימון שלך' : noImport },
+    { label: 'מטלות שהוגשו', icon: 'check', tone: 'violet', value: snapshot && counts.submitted, hint: snapshot ? 'לפי Moodle' : noImport },
   ]);
 </script>
 
@@ -43,7 +45,7 @@
   {/each}
 </section>
 
-<MoodleAssignments />
+<MoodleAssignments onHiddenChange={ids => { hiddenIds = ids; }} />
 <section class="panels">
   <article class="card panel">
     <header><h2>המערכת להיום</h2><span class="soon">בקרוב</span></header>

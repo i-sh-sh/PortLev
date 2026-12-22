@@ -19,7 +19,7 @@ export function mergeRefresh(previous, result) {
     const received = new Set(result.assignments.map(a => a.courseId));
     assignments.push(...previous.assignments.filter(a => !received.has(a.courseId)));
   }
-  return { ...previous, ...result, assignments, preferences: previous.preferences ?? {} };
+  return { ...result, assignments };
 }
 
 // Returns true when new data was saved. A failed request throws and leaves the saved data as is.
@@ -27,7 +27,7 @@ export async function refreshImport(uid, post, isCurrent = () => true) {
   const before = loadMoodle(uid);
   if (!canRefresh(before)) return false;
   const result = await post('/api/moodle/import', { course_ids: before.courses.map(c => c.id) });
-  // Read again: the student may have marked, hidden, re-imported or removed data meanwhile.
+  // Read again: the student may have imported again or removed the data meanwhile.
   const latest = loadMoodle(uid);
   if (!isCurrent() || !latest || courseKey(latest) !== courseKey(before)) return false;
   saveMoodle(uid, mergeRefresh(latest, result));

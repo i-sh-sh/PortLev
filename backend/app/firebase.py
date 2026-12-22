@@ -13,7 +13,7 @@ Routes that need a logged-in user take `user: CurrentUser` (or the whole router 
 """
 import logging
 from dataclasses import dataclass
-from functools import lru_cache
+from threading import Lock
 from typing import Annotated
 
 import firebase_admin
@@ -34,17 +34,23 @@ log = logging.getLogger("uvicorn.error")
 # Allowed difference between this server's clock and Google's when checking tokens (max 60).
 CLOCK_SKEW_SECONDS = 10
 
+_app_lock = Lock()
+_app: firebase_admin.App | None = None
 
-@lru_cache
 def get_app() -> firebase_admin.App:
     """Start the Firebase Admin app once, from the service-account file in config."""
-    options = {"projectId": config.FIREBASE_PROJECT_ID} if config.FIREBASE_PROJECT_ID else None
-    if config.FIREBASE_CREDENTIALS:
-        cred = credentials.Certificate(config.FIREBASE_CREDENTIALS)
-    else:
-        # Falls back to Application Default Credentials (e.g. gcloud login on a dev machine).
-        cred = credentials.ApplicationDefault()
-    return firebase_admin.initialize_app(cred, options)
+    global _app
+    # Several authenticated requests can arrive together when the server starts.
+    with _app_lock:
+        if _app is None:
+            options = {"projectId": config.FIREBASE_PROJECT_ID} if config.FIREBASE_PROJECT_ID else None
+            if config.FIREBASE_CREDENTIALS:
+                cred = credentials.Certificate(config.FIREBASE_CREDENTIALS)
+            else:
+                # Falls back to Application Default Credentials (e.g. gcloud login on a dev machine).
+                cred = credentials.ApplicationDefault()
+            _app = firebase_admin.initialize_app(cred, options)
+        return _app
 
 
 def get_db():

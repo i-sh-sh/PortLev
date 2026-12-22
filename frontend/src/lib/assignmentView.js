@@ -86,7 +86,7 @@ const urgencySections = {
   later: { title: 'בהמשך', direction: 1 },
   none: { title: 'בלי מועד הגשה', direction: 1 },
   past: { title: 'המועד עבר', direction: -1 },
-  done: { title: 'הושלמו', direction: -1 },
+  done: { title: 'הוגשו', direction: -1 },
 };
 const urgencyOrder = ['urgent', 'later', 'none', 'past', 'done'];
 // Reversed: the old ones first, then from the farthest date to the nearest.
