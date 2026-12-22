@@ -13,7 +13,7 @@ test('hidden ids persist when moodle returns new assignment data', () => {
 });
 
 test('cached hidden ids are isolated per user and do not touch imported data', t => {
-  const data = new Map([['portlev:moodle:alice', '{"preferences":{"42":{"completed":true}}}']]);
+  const data = new Map([['portlev:moodle:alice', '{"assignments":[{"id":42,"status":"submitted"}]}']]);
   const prior = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
     getItem: key => data.get(key) ?? null,
@@ -27,5 +27,5 @@ test('cached hidden ids are isolated per user and do not touch imported data', t
   cacheHiddenIds('bob', [43]);
   assert.deepEqual(loadHiddenIds('alice'), [42]);
   assert.deepEqual(loadHiddenIds('bob'), [43]);
-  assert.equal(data.get('portlev:moodle:alice'), '{"preferences":{"42":{"completed":true}}}');
+  assert.equal(data.get('portlev:moodle:alice'), '{"assignments":[{"id":42,"status":"submitted"}]}');
 });

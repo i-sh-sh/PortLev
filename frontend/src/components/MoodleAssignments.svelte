@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { session } from '../lib/session.svelte.js';
-  import { loadMoodle, saveMoodle, completed } from '../lib/moodleData.js';
+  import { loadMoodle, isSubmitted } from '../lib/moodleData.js';
   import { assignmentsInRange } from '../lib/assignmentDates.js';
   import { apiGet, apiPost } from '../lib/api.js';
   import { loadHiddenIds, cacheHiddenIds, splitByHidden } from '../lib/moodleHidden.js';
@@ -73,11 +73,6 @@
       window.removeEventListener('moodle-changed', refresh);
     };
   });
-  function update(a, change) {
-    const preferences = { ...snapshot.preferences, [a.id]: { ...snapshot.preferences?.[a.id], ...change } };
-    const next = { ...snapshot, preferences };
-    saveMoodle(session.user.uid, next); snapshot = next;
-  }
   let grouped = $derived(splitByHidden(snapshot?.assignments || [], hiddenIds));
   let assignments = $derived(grouped.visible.sort((a, b) => (a.due || Infinity) - (b.due || Infinity)));
   let hiddenAssignments = $derived(grouped.hidden.sort((a, b) => (a.due || Infinity) - (b.due || Infinity)));
@@ -90,7 +85,7 @@
 <section class="card imported">
   <h2>{filterable ? 'מטלות והגשות' : 'הקורסים והמטלות שלי'}</h2>
   {#if snapshot}
-    <p>{assignments.filter(a => !completed(a, snapshot.preferences)).length} מטלות פתוחות</p>
+    <p>{assignments.filter(a => !isSubmitted(a)).length} מטלות פתוחות</p>
     {#if snapshot.partial}<p role="status">הייבוא חלקי. אפשר לנסות לעדכן אותו דרך חיבור Moodle.</p>{/if}
     <div class="filters" role="group" aria-label="תצוגת מטלות">
       <button type="button" aria-pressed={!showHidden} onclick={() => { showHidden = false; }}>מטלות גלויות</button>
@@ -111,8 +106,8 @@
     {:else if visible.length}
       <div class="assignment-grid">
         {#each visible as a (a.id)}
-          {@const isComplete = completed(a, snapshot.preferences)}
-          {@const statusUnknown = a.status === 'unknown' && snapshot.preferences?.[a.id]?.completed === undefined}
+          {@const submitted = isSubmitted(a)}
+          {@const statusUnknown = a.status === 'unknown'}
           {@const due = a.due ? new Date(a.due * 1000) : null}
           <article class="assignment-card">
             <div class="assignment-heading">
@@ -128,15 +123,11 @@
                   <span>ללא מועד הגשה</span>
                 {/if}
               </div>
-              <span class="status" class:done={isComplete} class:unknown={statusUnknown}>
-                {isComplete ? 'הושלמה' : statusUnknown ? 'מצב הגשה לא ידוע' : 'לא הושלמה'}
+              <span class="status" class:done={submitted} class:unknown={statusUnknown}>
+                {submitted ? 'הוגשה' : statusUnknown ? 'מצב הגשה לא ידוע' : 'לא הוגשה'}
               </span>
             </div>
             <footer class="assignment-actions">
-              <button type="button" class="complete" onclick={() => update(a, { completed: !isComplete })}>
-                <Icon name={isComplete ? 'refresh' : 'check'} size={14} />
-                {isComplete ? 'פתיחה מחדש' : 'סימון כהושלמה'}
-              </button>
               <button type="button" class="hide" disabled={hiddenBusy || !hiddenReady} onclick={() => setHidden(a.id, !showHidden)}>
                 <Icon name="eyeOff" size={14} />
                 {showHidden ? 'החזרה לרשימה' : 'הסתרה'}
@@ -148,7 +139,7 @@
     {:else}
       <p>{showHidden ? 'אין מטלות מוסתרות.' : days ? 'אין מטלות בטווח שנבחר.' : 'אין מטלות להצגה.'}</p>
     {/if}
-    <small>הסימון וההסתרה משפיעים על האתר בלבד.</small>
+    <small>ההסתרה משפיעה על האתר בלבד.</small>
   {:else}<p>אפשר להשתמש באתר ללא Moodle.</p>{/if}
   <a href="#/moodle">{snapshot ? 'עדכון הייבוא' : 'חיבור Moodle'}</a>
 </section>
@@ -184,6 +175,5 @@
   .assignment-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: auto; padding-top: 5px; border-top: 1px solid var(--line); }
   .assignment-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 3px 5px; border-radius: 6px; font-size: 12px; }
   .assignment-actions button:hover { background: var(--green-tint); }
-  .complete { color: var(--green); font-weight: 600; }
   .hide { color: var(--muted); }
 </style>

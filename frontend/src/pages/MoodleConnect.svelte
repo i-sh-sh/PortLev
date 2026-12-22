@@ -56,14 +56,13 @@
     try {
       const result = await apiPost('/api/moodle/import', { course_ids: [...selected] }, active.signal);
       if (active.signal.aborted || session.user?.uid !== uid) return;
-      const next = { ...result, preferences: loadMoodle(uid)?.preferences ?? {} };
       try {
-        saveMoodle(uid, next);
+        saveMoodle(uid, result);
       } catch {
         error = 'לא ניתן לשמור את המטלות בדפדפן. בדקו את הגדרות האחסון ונסו שוב.';
         return;
       }
-      snapshot = next;
+      snapshot = result;
       window.location.hash = '#/assignments';
     } catch (e) {
       if (!active.signal.aborted && session.user?.uid === uid) {
