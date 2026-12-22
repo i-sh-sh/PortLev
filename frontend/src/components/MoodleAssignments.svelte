@@ -4,6 +4,8 @@
   import { session } from '../lib/session.svelte.js';
   import { loadMoodle, isSubmitted } from '../lib/moodleData.js';
   import { assignmentsInRange } from '../lib/assignmentDates.js';
+  import { canRefresh } from '../lib/moodleRefresh.js';
+  import { moodleSync, refreshMoodle } from '../lib/moodleSync.svelte.js';
   import { apiGet, apiPost } from '../lib/api.js';
   import { loadHiddenIds, cacheHiddenIds, splitByHidden } from '../lib/moodleHidden.js';
 
@@ -95,7 +97,7 @@
   <h2>{filterable ? 'מטלות והגשות' : 'הקורסים והמטלות שלי'}</h2>
   {#if snapshot}
     <p>{assignments.filter(a => !isSubmitted(a)).length} מטלות פתוחות</p>
-    {#if snapshot.partial}<p role="status">הייבוא חלקי. אפשר לנסות לעדכן אותו דרך חיבור Moodle.</p>{/if}
+    {#if snapshot.partial}<p role="status">הייבוא חלקי. אפשר לנסות שוב עם "עדכון נתונים".</p>{/if}
     <div class="filters" role="group" aria-label="תצוגת מטלות">
       <button type="button" aria-pressed={!showHidden} onclick={() => { showHidden = false; }}>מטלות גלויות</button>
       <button type="button" aria-pressed={showHidden} onclick={() => { showHidden = true; }}>מטלות מוסתרות</button>
@@ -150,7 +152,19 @@
     {/if}
     <small>ההסתרה משפיעה על האתר בלבד.</small>
   {:else}<p>אפשר להשתמש באתר ללא Moodle.</p>{/if}
-  <a href="#/moodle">{snapshot ? 'עדכון הייבוא' : 'חיבור Moodle'}</a>
+  {#if canRefresh(snapshot) && session.moodle !== 'none'}
+    <div class="refresh">
+      <button type="button" class="refresh-button" disabled={moodleSync.busy} onclick={refreshMoodle}>
+        <Icon name="refresh" size={14} />{moodleSync.busy ? 'מעדכן נתונים…' : 'עדכון נתונים'}
+      </button>
+      <a href="#/moodle">החלפת קורסים</a>
+      {#if moodleSync.error}
+        <span class="refresh-error">{moodleSync.error}{#if moodleSync.reconnect}{' '}<a href="#/moodle">התחברות מחדש</a>{/if}</span>
+      {:else if moodleSync.message}<span>{moodleSync.message}</span>{/if}
+    </div>
+  {:else}
+    <a href="#/moodle">חיבור Moodle</a>
+  {/if}
 </section>
 <style>
   .imported { padding: 20px; display: grid; gap: 12px; }
@@ -185,4 +199,9 @@
   .assignment-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 3px 5px; border-radius: 6px; font-size: 12px; }
   .assignment-actions button:hover { background: var(--green-tint); }
   .hide { color: var(--muted); }
+  .refresh { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; color: var(--muted); }
+  .refresh a { color: var(--green); text-decoration: underline; }
+  .refresh-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid #cfe0d2; border-radius: 9px; background: var(--green-tint); color: var(--green); font-weight: 700; }
+  .refresh-button:disabled { opacity: .7; cursor: wait; }
+  .refresh-error { color: #8a5210; }
 </style>

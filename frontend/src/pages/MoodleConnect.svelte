@@ -1,5 +1,5 @@
 <script>
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import MoodleDisconnect from '../components/MoodleDisconnect.svelte';
   import { apiPost } from '../lib/api.js';
   import { session, refreshMoodleStatus } from '../lib/session.svelte.js';
@@ -24,6 +24,12 @@
     closeMoodleLogin();
   }
   onDestroy(cancel);
+  // Keep the numbers here correct when the sidebar button refreshes the data (#222).
+  onMount(() => {
+    const update = () => snapshot = loadMoodle(session.user?.uid);
+    window.addEventListener('moodle-changed', update);
+    return () => window.removeEventListener('moodle-changed', update);
+  });
   function openLogin() {
     openMoodleLogin();
   }
@@ -97,7 +103,7 @@
   {/if}
   {#if step === 'summary'}
     <MoodleDisconnect bind:busy />
-    <button class="btn-primary" disabled={busy} onclick={() => { step = 'login'; }}>{snapshot && session.moodle !== 'none' ? 'עדכון הייבוא' : 'חיבור Moodle'}</button>
+    <button class="btn-primary" disabled={busy} onclick={() => { step = 'login'; }}>{snapshot && session.moodle !== 'none' ? 'החלפת קורסים' : 'חיבור Moodle'}</button>
     {#if snapshot}<button disabled={busy} onclick={() => { removeMoodle(session.user.uid); snapshot = null; }}>הסרת הייבוא המקומי</button>{/if}
     <a href="#/dashboard">חזרה לאתר</a>
   {:else}
