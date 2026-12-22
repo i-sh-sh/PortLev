@@ -22,3 +22,10 @@ export async function apiPost(path, body, signal) {
     body: JSON.stringify(body ?? {}),
   });
 }
+
+export async function apiDelete(path) {
+  return sendRequest(`${API_URL}${path}`, {
+    method: 'DELETE',
+    headers: await authHeaders(),
+  });
+}
