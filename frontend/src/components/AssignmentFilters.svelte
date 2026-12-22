@@ -1,7 +1,7 @@
 <!-- Filter and sort bar of the assignments screen (עמית, #235). Starts with one row; the rest opens on demand. -->
 <script>
   import Icon from './Icon.svelte';
-  import { activeFilters, defaultView, inTerm, sorts, termOptions } from '../lib/assignmentView.js';
+  import { activeFilters, defaultView, inTerm, sorts, statusFilters, termOptions } from '../lib/assignmentView.js';
   import { courseTitle } from '../lib/moodleSemester.js';
 
   let { view = $bindable(), courses } = $props();
@@ -66,6 +66,12 @@
     <label>מועד הגשה
       <select value={String(view.days)} onchange={e => set({ days: Number(e.currentTarget.value) })}>
         {#each ranges as range (range.days)}<option value={String(range.days)}>{range.label}</option>{/each}
+      </select>
+    </label>
+    <label>מצב הגשה
+      <select value={view.status} onchange={e => set({ status: e.currentTarget.value })}>
+        <option value="">הכול</option>
+        {#each Object.entries(statusFilters) as [key, { label }] (key)}<option value={key}>{label}</option>{/each}
       </select>
     </label>
     <div class="direction">

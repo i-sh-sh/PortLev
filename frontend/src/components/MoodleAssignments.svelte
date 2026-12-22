@@ -9,7 +9,7 @@
   import { loadHiddenIds, cacheHiddenIds, hasHiddenCache, splitByHidden } from '../lib/moodleHidden.js';
   import { assignmentStats } from '../lib/assignmentStats.js';
   import {
-    assignmentSections, daysLeft, defaultView, dueLabel, filterAssignments, urgencyOf, validView,
+    assignmentSections, daysLeft, defaultView, dueLabel, filterAssignments, statusLabels, urgencyOf, validView,
   } from '../lib/assignmentView.js';
   import { courseTitle } from '../lib/moodleSemester.js';
   import { canRefresh } from '../lib/moodleRefresh.js';
@@ -86,10 +86,12 @@
     const tick = () => { now = new Date(); }; // coming back to the tab on another day
     window.addEventListener('moodle-changed', refresh);
     window.addEventListener('focus', tick);
+    const clock = setInterval(tick, 60_000); // a due time can pass while the page is open
     return () => {
       mounted = false;
       window.removeEventListener('moodle-changed', refresh);
       window.removeEventListener('focus', tick);
+      clearInterval(clock);
     };
   });
 
@@ -105,6 +107,15 @@
   let sections = $derived(assignmentSections(visible, view, context).filter(s => filterable || s.key === 'urgent'));
   let stats = $derived(assignmentStats(snapshot, now, hiddenIds));
 
+  const ofUrgency = key => shown.filter(a => urgencyOf(a, isSubmitted(a), now) === key);
+  let late = $derived(ofUrgency('overdue').length);
+  let next = $derived(ofUrgency('later').sort((a, b) => a.due - b.due)[0]);
+
+  // From the dashboard straight to the open "late" section.
+  function openLate() {
+    try { sessionStorage.setItem(viewKey, JSON.stringify({ view: defaultView, toggled: { overdue: true } })); } catch { /* the list still opens */ }
+  }
+
   const isOpen = (key, start) => toggled[key] ?? start;
   // Another sort or filter starts from its own default, without old open/closed choices.
   function changeView(next) { view = next; toggled = {}; }
@@ -112,7 +123,8 @@
 
 {#snippet card(a, isHidden = false)}
   {@const submitted = isSubmitted(a)}
-  {@const statusUnknown = a.status === 'unknown'}
+  {@const status = Object.hasOwn(statusLabels, a.status) ? a.status : 'unknown'}
+  {@const urgency = urgencyOf(a, submitted, now)}
   {@const due = a.due ? new Date(a.due * 1000) : null}
   {@const label = submitted ? '' : dueLabel(a, now)}
   <article class="assignment-card">
@@ -122,7 +134,7 @@
     </div>
     <div class="assignment-details">
       {#if label}
-        <span class="days" class:urgent={urgencyOf(a, submitted, now) === 'urgent'} class:soon={urgencyOf(a, submitted, now) === 'urgent' && daysLeft(a, now) <= 1}>{label}</span>
+        <span class="days" class:urgent={urgency === 'urgent'} class:soon={urgency === 'overdue' || (urgency === 'urgent' && daysLeft(a, now) <= 1)}>{label}</span>
       {/if}
       <div class="due-date">
         <Icon name="calendar" size={14} />
@@ -132,8 +144,8 @@
           <span>ללא מועד הגשה</span>
         {/if}
       </div>
-      <span class="status" class:done={submitted} class:unknown={statusUnknown}>
-        {submitted ? 'הוגשה' : statusUnknown ? 'מצב הגשה לא ידוע' : 'לא הוגשה'}
+      <span class="status" class:done={submitted} class:unknown={status === 'unknown'}>
+        {statusLabels[status]}
       </span>
     </div>
     <footer class="assignment-actions">
@@ -152,22 +164,27 @@
   </article>
 {/snippet}
 
+{#snippet nothingUrgent()}
+  <p class="quiet">אין מטלות להגשה ב-7 הימים הקרובים.{#if next}{' '}הבאה בתור: <a class="next" href={next.url} target="_blank" rel="noopener noreferrer">{next.name}</a> ({dueLabel(next, now)}).{/if}</p>
+{/snippet}
+
 {#snippet group(key, title, items, start)}
   {@const open = isOpen(key, start)}
   <section class="group">
     <h3 class="group-title">
       <button type="button" aria-expanded={open} onclick={() => { toggled[key] = !open; }}>
         <span class="chevron" class:open><Icon name="chevron" size={16} /></span>
-        {title}<span class="count">{items.length}</span>
+        {title}<span class="count" class:late={key === 'overdue'}>{items.length}</span>
       </button>
     </h3>
     {#if open}
+      {#if key === 'check'}<p class="quiet">Moodle לא מסר אם המטלות האלה הוגשו. כדאי לפתוח אותן שם ולבדוק.</p>{/if}
       {#if key === 'hidden'}
         <button type="button" class="restore-all" disabled={hiddenBusy} onclick={() => restoreAll(items)}>החזרת כולן לרשימה</button>
       {/if}
       {#if items.length}
         <div class="assignment-grid">{#each items as a (a.id)}{@render card(a, key === 'hidden')}{/each}</div>
-      {:else}<p class="quiet">אין מטלות להגשה ב-7 הימים הקרובים.</p>{/if}
+      {:else if key === 'urgent'}{@render nothingUrgent()}{/if}
     {/if}
   </section>
 {/snippet}
@@ -176,12 +193,14 @@
   <h2>{filterable ? 'מטלות והגשות' : 'הכי דחופות לשבוע הקרוב'}</h2>
   {#if snapshot}
     {#if filterable}
-      <p>{stats.urgent} דחופות · {stats.open} פתוחות בסך הכול</p>
+      <p>{stats.urgent} דחופות · {#if late}<strong class="late-text">{late} באיחור</strong>{' · '}{/if}{stats.open} פתוחות בסך הכול</p>
     {/if}
     {#if snapshot.partial}<p role="status">הייבוא חלקי. אפשר לנסות שוב עם "עדכון נתונים".</p>{/if}
     {#if hiddenError}<p role="alert">{hiddenError} <button type="button" class="retry" disabled={hiddenBusy} onclick={refreshHidden}>נסה שוב</button></p>{/if}
     {#if !hiddenReady && hiddenBusy}
       <p role="status">טוען העדפות הסתרה...</p>
+    {:else if !all.length}
+      <p class="quiet">אין מטלות בקורסים שיובאו.</p>
     {:else if filterable}
       <AssignmentFilters bind:view={() => view, changeView} {courses} />
       {#if matching.length !== all.length}
@@ -189,12 +208,15 @@
       {/if}
       {#each sections as s (s.key)}{@render group(s.key, s.title, s.items, s.open)}{/each}
       {#if !visible.length && matching.length !== all.length}<p class="quiet">אין מטלות שמתאימות לסינון.</p>{/if}
-      {#if all.length && !shown.length}<p class="quiet">כל המטלות מוסתרות. אפשר להחזיר אותן מ"מוסתרות".</p>{/if}
+      {#if !shown.length}<p class="quiet">כל המטלות מוסתרות. אפשר להחזיר אותן מ"מוסתרות".</p>{/if}
       {#if hidden.length}{@render group('hidden', 'מוסתרות', hidden, false)}{/if}
     {:else}
       {#if sections[0]?.items.length}
         <div class="assignment-grid">{#each sections[0].items as a (a.id)}{@render card(a)}{/each}</div>
-      {:else}<p class="quiet">אין מטלות להגשה ב-7 הימים הקרובים.</p>{/if}
+      {:else}{@render nothingUrgent()}{/if}
+      {#if late}
+        <a class="late-link" href="#/assignments" onclick={openLate}><Icon name="alert" size={16} />{late === 1 ? 'מטלה אחת באיחור' : `${late} מטלות באיחור`}, עוד לא הוגשו</a>
+      {/if}
       <a class="all-link" href="#/assignments">לכל המטלות ({shown.length})</a>
     {/if}
     <small>ההסתרה משפיעה על האתר בלבד.</small>
@@ -255,6 +277,11 @@
   .chevron { display: grid; transform: rotate(90deg); transition: transform .15s; }
   .chevron.open { transform: none; }
   .count { padding: 1px 9px; border-radius: 99px; background: var(--green-soft); color: var(--green-dark); font-size: 12px; }
+  .count.late { background: #fbe4e4; color: var(--danger); }
+  .late-text { color: var(--danger); }
+  .late-link { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 9px; background: #fbe4e4; color: var(--danger); font-size: 14px; font-weight: 700; }
+  .late-link:hover { text-decoration: underline; }
+  .next { color: var(--green); font-weight: 700; text-decoration: underline; }
   .quiet { color: var(--muted); font-size: 14px; }
   .restore-all { justify-self: start; padding: 6px 12px; border: 1px solid #cfe0d2; border-radius: 9px; background: var(--green-tint); color: var(--green); font-size: 13px; font-weight: 700; }
   .all-link { justify-self: start; color: var(--green); font-weight: 700; text-decoration: underline; }

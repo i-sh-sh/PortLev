@@ -1,6 +1,6 @@
 // What the assignments screen shows and in which order: urgency, filters, sorting and
 // sections (עמית, #235). Pure functions: what counts as done is passed in by the caller.
-import { assignmentsInRange } from './assignmentDates.js';
+import { assignmentsInRange, hasPassed } from './assignmentDates.js';
 import { URGENT_DAYS } from './assignmentStats.js';
 import { courseTerm, courseTitle } from './moodleSemester.js';
 
@@ -14,34 +14,52 @@ export function daysLeft(assignment, now = new Date()) {
   return Math.round((midnight(new Date(assignment.due * 1000)) - midnight(now)) / DAY_MS);
 }
 
+// Moodle's own answer. 'unknown' means it did not tell us, so we never call that one late.
+export const statusLabels = {
+  submitted: 'הוגשה', draft: 'טיוטה, עוד לא הוגשה', new: 'לא הוגשה',
+  reopened: 'נפתחה להגשה מחדש', unknown: 'מצב הגשה לא ידוע',
+};
+const notSubmitted = a => ['new', 'draft', 'reopened'].includes(a.status);
+export const statusFilters = {
+  missing: { label: 'עוד לא הוגשו', match: notSubmitted },
+  draft: { label: 'טיוטות', match: a => a.status === 'draft' },
+  submitted: { label: 'הוגשו', match: a => a.status === 'submitted' },
+  unknown: { label: 'לא ידוע', match: a => !notSubmitted(a) && a.status !== 'submitted' },
+};
+const OLD_DAYS = 30; // after a month a missed assignment moves out of the way
+
 // Same 7-day window as the dashboard counter, so both always show the same number.
 export function urgencyOf(assignment, done, now = new Date()) {
   if (done) return 'done';
   const days = daysLeft(assignment, now);
   if (days === null) return 'none';
-  if (days < 0) return 'past';
+  if (hasPassed(assignment, now)) {
+    if (days < -OLD_DAYS) return 'old';
+    return notSubmitted(assignment) ? 'overdue' : 'check';
+  }
   return days < URGENT_DAYS ? 'urgent' : 'later';
 }
 
-// Neutral wording for the past: Moodle often does not tell us if it was submitted.
+// Says "late" only when Moodle confirmed it was not submitted; otherwise only that the date passed.
 export function dueLabel(assignment, now = new Date()) {
   const days = daysLeft(assignment, now);
-  if (days === null || days < -30) return '';
-  if (days === 0) return assignment.due * 1000 < now.getTime() ? 'המועד עבר היום' : 'היום';
+  if (days === null || days < -OLD_DAYS) return '';
+  const late = notSubmitted(assignment);
+  if (days === 0) return !hasPassed(assignment, now) ? 'היום' : late ? 'באיחור מהיום' : 'המועד עבר היום';
   if (days === 1) return 'מחר';
-  if (days === -1) return 'עבר אתמול';
+  if (days === -1) return late ? 'באיחור מאתמול' : 'עבר אתמול';
   const count = Math.abs(days) === 2 ? 'יומיים' : `${Math.abs(days)} ימים`;
-  return days > 0 ? `עוד ${count}` : `עבר לפני ${count}`;
+  return days > 0 ? `עוד ${count}` : late ? `באיחור של ${count}` : `עבר לפני ${count}`;
 }
 
 export const defaultView = Object.freeze({
-  query: '', courseId: '', term: '', days: 0, urgentOnly: false, sort: 'urgency', reverse: false,
+  query: '', courseId: '', term: '', status: '', days: 0, urgentOnly: false, sort: 'urgency', reverse: false,
 });
 // 'urgency' is the default screen: this week on top, the rest folded. 'due' is one full list by time.
 export const sorts = { urgency: 'הכי דחופות לשבוע הקרוב', due: 'זמן (כל המטלות)', course: 'שם הקורס' };
 
 export const activeFilters = view =>
-  [view.query.trim(), view.courseId, view.term, view.days, view.urgentOnly].filter(Boolean).length;
+  [view.query.trim(), view.courseId, view.term, view.status, view.days, view.urgentOnly].filter(Boolean).length;
 
 // Drop saved choices that no longer fit, for example a course that was removed.
 export function validView(saved, courses) {
@@ -50,6 +68,7 @@ export function validView(saved, courses) {
     if (typeof saved?.[key] === typeof defaultView[key]) view[key] = saved[key];
   }
   if (!Object.hasOwn(sorts, view.sort)) view.sort = defaultView.sort;
+  if (!Object.hasOwn(statusFilters, view.status)) view.status = '';
   if (view.term && !courses.some(c => inTerm(c, view.term))) view.term = '';
   if (!courses.some(c => String(c.id) === view.courseId && inTerm(c, view.term))) view.courseId = '';
   return view;
@@ -70,6 +89,7 @@ export function filterAssignments(assignments, view, { courses, isDone, now = ne
     const course = byId.get(String(a.courseId));
     return (!view.courseId || String(a.courseId) === view.courseId)
       && (!view.term || (course && inTerm(course, view.term)))
+      && (!view.status || statusFilters[view.status].match(a))
       && (!view.urgentOnly || urgencyOf(a, isDone(a), now) === 'urgent')
       && (!query || `${a.name} ${course?.fullname ?? ''}`.toLowerCase().includes(query));
   });
@@ -84,14 +104,23 @@ const byDue = direction => (a, b) => {
 
 const urgencySections = {
   urgent: { title: 'הכי דחופות לשבוע הקרוב', direction: 1 },
+  overdue: { title: 'באיחור, עוד לא הוגשו', direction: -1 },
   later: { title: 'בהמשך', direction: 1 },
   none: { title: 'בלי מועד הגשה', direction: 1 },
-  past: { title: 'המועד עבר', direction: -1 },
+  check: { title: 'המועד עבר, לבדוק אם הוגשו', direction: -1 },
+  old: { title: 'ישנות, לפני יותר מחודש', direction: -1 },
   done: { title: 'הוגשו', direction: -1 },
 };
-const urgencyOrder = ['urgent', 'later', 'none', 'past', 'done'];
+const urgencyOrder = ['urgent', 'overdue', 'later', 'none', 'check', 'old', 'done'];
 // Reversed: the old ones first, then from the farthest date to the nearest.
-const reversedOrder = ['past', 'later', 'urgent', 'none', 'done'];
+const reversedOrder = ['old', 'check', 'overdue', 'later', 'urgent', 'none', 'done'];
+
+function groupByUrgency(assignments, { isDone, now }, turn = 1) {
+  const groups = Object.fromEntries(urgencyOrder.map(key => [key, []]));
+  for (const a of assignments) groups[urgencyOf(a, isDone(a), now)].push(a);
+  for (const key of urgencyOrder) groups[key].sort(byDue(turn * urgencySections[key].direction));
+  return groups;
+}
 
 // Split into titled sections. `open` is the starting state: only the first section by
 // urgency, so the screen starts short, and everything once the student filters.
@@ -99,33 +128,40 @@ export function assignmentSections(assignments, view, { courses, isDone, now = n
   const turn = view.reverse ? -1 : 1;
   const narrowed = activeFilters(view) > 0;
   if (view.sort === 'course') {
+    const mostUrgentFirst = list => {
+      const groups = groupByUrgency(list, { isDone, now });
+      return urgencyOrder.flatMap(key => groups[key]);
+    };
     const sections = courses
       .map(course => ({
         key: `course-${course.id}`,
         title: courseTitle(course),
-        items: assignments.filter(a => String(a.courseId) === String(course.id)).sort(byDue(1)),
+        items: mostUrgentFirst(assignments.filter(a => String(a.courseId) === String(course.id))),
         open: narrowed,
       }))
-      .filter(section => section.items.length);
-    return sections.sort((a, b) => turn * a.title.localeCompare(b.title, 'he'));
+      .filter(section => section.items.length)
+      .sort((a, b) => turn * a.title.localeCompare(b.title, 'he'));
+    // Never drop an assignment only because its course is missing from the import.
+    const known = new Set(courses.map(course => String(course.id)));
+    const rest = assignments.filter(a => !known.has(String(a.courseId)));
+    if (rest.length) sections.push({ key: 'course-other', title: 'קורסים אחרים', items: mostUrgentFirst(rest), open: narrowed });
+    return sections;
   }
-  const groups = Object.fromEntries(urgencyOrder.map(key => [key, []]));
-  for (const a of assignments) groups[urgencyOf(a, isDone(a), now)].push(a);
+  const groups = groupByUrgency(assignments, { isDone, now }, turn);
   const order = view.reverse ? reversedOrder : urgencyOrder;
-  for (const key of order) groups[key].sort(byDue(turn * urgencySections[key].direction));
   // One list from the most urgent to the least (or back). Plain date order would start with old ones.
   if (view.sort === 'due') {
     return [{ key: 'all', title: 'כל המטלות', items: order.flatMap(key => groups[key]), open: true }];
   }
   return order
+    // The urgent section stays even when empty, to say there is nothing urgent.
+    .filter(key => groups[key].length || (key === 'urgent' && !narrowed))
     .map((key, index) => ({
       key,
       title: urgencySections[key].title,
       items: groups[key],
       open: narrowed || index === 0,
-    }))
-    // The urgent section stays even when empty, to say there is nothing urgent.
-    .filter(section => section.items.length || (section.key === 'urgent' && !narrowed));
+    }));
 }
 
 // Years and semesters that exist in the imported courses, newest first.
