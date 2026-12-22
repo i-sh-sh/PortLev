@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { splitByHidden, loadHiddenIds, cacheHiddenIds } from '../src/lib/moodleHidden.js';
+import { hasHiddenCache, splitByHidden, loadHiddenIds, cacheHiddenIds } from '../src/lib/moodleHidden.js';
 
 test('hidden ids persist when moodle returns new assignment data', () => {
   const hiddenIds = [42, 99];
@@ -23,9 +23,12 @@ test('cached hidden ids are isolated per user and do not touch imported data', t
     if (prior) Object.defineProperty(globalThis, 'localStorage', prior);
     else delete globalThis.localStorage;
   });
+  assert.equal(hasHiddenCache('alice'), false);
   cacheHiddenIds('alice', [42]);
   cacheHiddenIds('bob', [43]);
   assert.deepEqual(loadHiddenIds('alice'), [42]);
   assert.deepEqual(loadHiddenIds('bob'), [43]);
+  cacheHiddenIds('carol', []);
+  assert.equal(hasHiddenCache('carol'), true); // an empty list is an answer too
   assert.equal(data.get('portlev:moodle:alice'), '{"assignments":[{"id":42,"status":"submitted"}]}');
 });

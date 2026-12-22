@@ -83,3 +83,21 @@ def test_authentication_and_validation(database):
     assert change('alice', '42', True).status_code == 422
     assert change('alice', 42, 'true').status_code == 422
     assert preferences.HIDDEN_FIELD not in database['alice']
+
+
+def test_restoring_many_changes_only_the_given_ids_of_this_user(database):
+    for assignment_id in (42, 43, 44):
+        change('alice', assignment_id, True)
+    change('bob', 42, True)
+
+    def restore(ids, **kwargs):
+        return client.post(f'{URL}/restore', json={'assignment_ids': ids}, **kwargs)
+
+    answer = restore([42, 44, 99], headers=headers('alice'))
+    assert answer.json() == {'hidden_ids': [43]}
+    assert answer.headers['cache-control'] == 'no-store'
+    assert client.get(URL, headers=headers('bob')).json() == {'hidden_ids': [42]}
+    assert restore([43]).status_code == 401
+    for invalid in ([], [0], ['43']):
+        assert restore(invalid, headers=headers('alice')).status_code == 422
+    assert client.get(URL, headers=headers('alice')).json() == {'hidden_ids': [43]}

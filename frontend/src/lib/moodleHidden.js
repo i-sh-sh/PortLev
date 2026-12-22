@@ -10,6 +10,11 @@ export function loadHiddenIds(uid) {
   }
 }
 
+// False only before the first answer from the server in this browser.
+export function hasHiddenCache(uid) {
+  try { return localStorage.getItem(cacheKey(uid)) !== null; } catch { return false; }
+}
+
 export function cacheHiddenIds(uid, ids) {
   try { localStorage.setItem(cacheKey(uid), JSON.stringify(ids)); } catch { /* server remains the source of truth */ }
 }

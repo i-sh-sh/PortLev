@@ -1,30 +1,40 @@
+<!-- The assignments list. Full page: sections, filters and sorting. Dashboard: only what is urgent. -->
 <script>
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import AssignmentFilters from './AssignmentFilters.svelte';
   import { session } from '../lib/session.svelte.js';
   import { loadMoodle, isSubmitted } from '../lib/moodleData.js';
-  import { assignmentsInRange } from '../lib/assignmentDates.js';
+  import { apiGet, apiPost } from '../lib/api.js';
+  import { loadHiddenIds, cacheHiddenIds, hasHiddenCache, splitByHidden } from '../lib/moodleHidden.js';
+  import { assignmentStats } from '../lib/assignmentStats.js';
+  import {
+    assignmentSections, defaultView, dueLabel, dueTone, filterAssignments, isDefaultView, statusLabels, statusOf, urgencyOf, validView,
+  } from '../lib/assignmentView.js';
+  import { courseTitle } from '../lib/moodleSemester.js';
   import { canRefresh } from '../lib/moodleRefresh.js';
   import { moodleSync, refreshMoodle } from '../lib/moodleSync.svelte.js';
-  import { apiGet, apiPost } from '../lib/api.js';
-  import { loadHiddenIds, cacheHiddenIds, splitByHidden } from '../lib/moodleHidden.js';
 
   let { filterable = false, onHiddenChange = () => {} } = $props();
-  const ranges = [
-    { days: 0, label: 'הכול' },
-    { days: 1, label: 'היום' },
-    { days: 2, label: 'יומיים' },
-    { days: 7, label: 'השבוע הקרוב' },
-    { days: 14, label: 'השבועיים הקרובים' },
-  ];
-  let days = $state(0);
-  let now = $state(new Date());
-  let snapshot = $state(loadMoodle(session.user.uid));
   const uid = session.user.uid;
-  let hiddenIds = $state(loadHiddenIds(uid));
-  let showHidden = $state(false);
+  let now = $state(new Date());
+  let snapshot = $state(loadMoodle(uid));
+
+  // The screen always opens on the most urgent assignments, so an old filter cannot hide one.
+  // The last choice is kept until the tab closes or the student logs out, one click away.
+  const viewKey = `portlev:assignments-view:${uid}`;
+  function savedView() {
+    try { return validView(JSON.parse(sessionStorage.getItem(viewKey)), snapshot?.courses ?? []); } catch { return defaultView; }
+  }
+  let view = $state.raw(defaultView);
+  let toggled = $state({}); // sections the student opened or closed by hand
+  let canRestore = $state(!isDefaultView(savedView())); // until the student chooses something else
+
+  // Hidden assignments are saved on the server (אוראל, #231). The browser copy is shown first,
+  // so only a first visit has to wait for the server.
+  let hiddenIds = $state.raw(loadHiddenIds(uid));
+  let hiddenReady = $state(hasHiddenCache(uid));
   let hiddenBusy = $state(false);
-  let hiddenReady = $state(false);
   let hiddenError = $state('');
   let mounted = false;
 
@@ -36,119 +46,167 @@
     return `לא ניתן ${action} את העדפות ההסתרה. נסו שוב.`;
   }
 
-  function applyHidden(ids) {
-    hiddenIds = ids;
-    cacheHiddenIds(uid, ids);
-    hiddenReady = true;
-    onHiddenChange(ids);
-  }
-
-  async function refreshHidden() {
+  // One request at a time: send it, then show the list the server answered with.
+  async function syncHidden(request, action) {
     if (!snapshot || hiddenBusy || session.user?.uid !== uid) return;
     hiddenBusy = true;
     hiddenError = '';
     try {
-      const result = await apiGet('/api/moodle/preferences/hidden');
-      if (mounted && session.user?.uid === uid) applyHidden(result.hidden_ids);
+      const result = await request();
+      if (!mounted || session.user?.uid !== uid) return;
+      hiddenIds = result.hidden_ids;
+      cacheHiddenIds(uid, hiddenIds);
+      hiddenReady = true;
+      onHiddenChange(hiddenIds);
     } catch (error) {
-      if (mounted && session.user?.uid === uid) hiddenError = hiddenErrorMessage(error, 'לטעון');
+      if (mounted && session.user?.uid === uid) hiddenError = hiddenErrorMessage(error, action);
     } finally {
       hiddenBusy = false;
     }
   }
-
-  async function setHidden(id, hidden) {
-    if (hiddenBusy || session.user?.uid !== uid) return;
-    hiddenBusy = true;
-    hiddenError = '';
-    try {
-      const result = await apiPost('/api/moodle/preferences/hidden', { assignment_id: id, hidden });
-      if (mounted && session.user?.uid === uid) applyHidden(result.hidden_ids);
-    } catch (error) {
-      if (mounted && session.user?.uid === uid) hiddenError = hiddenErrorMessage(error, 'לשמור');
-    } finally {
-      hiddenBusy = false;
-    }
-  }
+  const HIDDEN_URL = '/api/moodle/preferences/hidden';
+  const refreshHidden = () => syncHidden(() => apiGet(HIDDEN_URL), 'לטעון');
+  const setHidden = (a, hidden) => syncHidden(() => apiPost(HIDDEN_URL, { assignment_id: a.id, hidden }), 'לשמור');
+  const restoreAll = list => syncHidden(() => apiPost(`${HIDDEN_URL}/restore`, { assignment_ids: list.map(a => a.id) }), 'לשמור');
 
   onMount(() => {
     mounted = true;
     const refresh = () => {
       snapshot = loadMoodle(uid);
+      view = validView(view, snapshot?.courses ?? []);
       void refreshHidden();
     };
-    window.addEventListener('moodle-changed', refresh);
     void refreshHidden();
+    const tick = () => { now = new Date(); }; // coming back to the tab on another day
+    window.addEventListener('moodle-changed', refresh);
+    window.addEventListener('focus', tick);
+    const clock = setInterval(tick, 60_000); // a due time can pass while the page is open
     return () => {
       mounted = false;
       window.removeEventListener('moodle-changed', refresh);
+      window.removeEventListener('focus', tick);
+      clearInterval(clock);
     };
   });
-  let grouped = $derived(splitByHidden(snapshot?.assignments || [], hiddenIds));
-  let assignments = $derived(grouped.visible.sort((a, b) => (a.due || Infinity) - (b.due || Infinity)));
-  let hiddenAssignments = $derived(grouped.hidden.sort((a, b) => (a.due || Infinity) - (b.due || Infinity)));
-  let courseNames = $derived(new Map((snapshot?.courses ?? []).map(
-    course => [String(course.id), course.fullname || course.shortname]
-  )));
-  let visible = $derived(showHidden ? hiddenAssignments : days ? assignmentsInRange(assignments, days, now) : assignments);
+
+  let courses = $derived(snapshot?.courses ?? []);
+  let courseNames = $derived(new Map(courses.map(course => [String(course.id), courseTitle(course)])));
+  let context = $derived({ courses, isDone: isSubmitted, now });
+  let all = $derived(snapshot?.assignments ?? []);
+  let shown = $derived(splitByHidden(all, hiddenIds).visible);
+  let matching = $derived(filterAssignments(all, view, context));
+  let split = $derived(splitByHidden(matching, hiddenIds));
+  let visible = $derived(split.visible);
+  let hidden = $derived(assignmentSections(split.hidden, { ...defaultView, sort: 'due' }, context)[0].items);
+  let sections = $derived(assignmentSections(visible, view, context).filter(s => filterable || s.key === 'urgent'));
+  let stats = $derived(assignmentStats(snapshot, now, hiddenIds));
+
+  let next = $derived(shown.filter(a => urgencyOf(a, isSubmitted(a), now) === 'later').sort((a, b) => a.due - b.due)[0]);
+
+  const isOpen = (key, start) => toggled[key] ?? start;
+  // Another sort or filter starts from its own default, without old open/closed choices.
+  function changeView(next) {
+    if (isDefaultView(next) && isDefaultView(view)) return; // nothing changed, keep the last choice
+    view = next;
+    toggled = {};
+    canRestore = false;
+    try { sessionStorage.setItem(viewKey, JSON.stringify(next)); } catch { /* the choice just won't be remembered */ }
+  }
 </script>
 
-<section class="card imported">
-  <h2>{filterable ? 'מטלות והגשות' : 'הקורסים והמטלות שלי'}</h2>
-  {#if snapshot}
-    <p>{assignments.filter(a => !isSubmitted(a)).length} מטלות פתוחות</p>
-    {#if snapshot.partial}<p role="status">הייבוא חלקי. אפשר לנסות שוב עם "עדכון נתונים".</p>{/if}
-    <div class="filters" role="group" aria-label="תצוגת מטלות">
-      <button type="button" aria-pressed={!showHidden} onclick={() => { showHidden = false; }}>מטלות גלויות</button>
-      <button type="button" aria-pressed={showHidden} onclick={() => { showHidden = true; }}>מטלות מוסתרות</button>
+{#snippet card(a, isHidden = false)}
+  {@const submitted = isSubmitted(a)}
+  {@const status = statusOf(a, now)}
+  {@const due = a.due ? new Date(a.due * 1000) : null}
+  {@const label = submitted ? '' : dueLabel(a, now)}
+  <article class="assignment-card">
+    <div class="assignment-heading">
+      <p class="course-name">{courseNames.get(String(a.courseId)) || 'קורס Moodle'}</p>
+      <h3><a href={a.url} target="_blank" rel="noopener noreferrer">{a.name}</a></h3>
     </div>
-    {#if hiddenError}<p role="alert">{hiddenError} <button type="button" disabled={hiddenBusy} onclick={refreshHidden}>נסה שוב</button></p>{/if}
-    {#if filterable && !showHidden}
-      <div class="filters" role="group" aria-label="סינון לפי מועד הגשה">
-        {#each ranges as range (range.days)}
-          <button type="button" aria-pressed={days === range.days} onclick={() => { now = new Date(); days = range.days; }}>
-            {range.label}
-          </button>
-        {/each}
+    <div class="assignment-details">
+      {#if label}
+        <span class="days {dueTone(a, now)}">{label}</span>
+      {/if}
+      <div class="due-date">
+        <Icon name="calendar" size={14} />
+        {#if due}
+          <time datetime={due.toISOString()}>{due.toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</time>
+        {:else}
+          <span>ללא מועד הגשה</span>
+        {/if}
       </div>
+      <span class="status" class:done={submitted} class:unknown={status === 'unknown'}>
+        {statusLabels[status]}
+      </span>
+    </div>
+    <footer class="assignment-actions">
+      {#if isHidden}
+        <button type="button" class="restore" disabled={hiddenBusy} onclick={() => setHidden(a, false)}>
+          <Icon name="eye" size={14} />
+          החזרה לרשימה
+        </button>
+      {:else}
+        <button type="button" class="hide" disabled={hiddenBusy} onclick={() => setHidden(a, true)}>
+          <Icon name="eyeOff" size={14} />
+          הסתרה
+        </button>
+      {/if}
+    </footer>
+  </article>
+{/snippet}
+
+{#snippet nothingUrgent()}
+  <p class="quiet">אין מטלות להגשה ב-7 הימים הקרובים.{#if next}{' '}הבאה בתור: <a class="next" href={next.url} target="_blank" rel="noopener noreferrer">{next.name}</a> ({dueLabel(next, now)}).{/if}</p>
+{/snippet}
+
+{#snippet group(key, title, items, start)}
+  {@const open = isOpen(key, start)}
+  <section class="group">
+    <h3 class="group-title">
+      <button type="button" aria-expanded={open} onclick={() => { toggled[key] = !open; }}>
+        <span class="chevron" class:open><Icon name="chevron" size={16} /></span>
+        {title}<span class="count">{items.length}</span>
+      </button>
+    </h3>
+    {#if open}
+      {#if key === 'past' && items.some(a => statusOf(a, now) === 'unknown')}<p class="quiet">על חלק מהמטלות Moodle לא מסר אם הוגשו. כדאי לפתוח אותן שם ולבדוק.</p>{/if}
+      {#if key === 'hidden'}
+        <button type="button" class="restore-all" disabled={hiddenBusy} onclick={() => restoreAll(items)}>החזרת כולן לרשימה</button>
+      {/if}
+      {#if items.length}
+        <div class="assignment-grid">{#each items as a (a.id)}{@render card(a, key === 'hidden')}{/each}</div>
+      {:else if key === 'urgent'}{@render nothingUrgent()}{/if}
     {/if}
-    {#if hiddenBusy && !hiddenReady}
+  </section>
+{/snippet}
+
+<section class="card imported">
+  <h2>{filterable ? 'מטלות והגשות' : 'הכי דחופות לשבוע הקרוב'}</h2>
+  {#if snapshot}
+    {#if filterable}
+      <p>{stats.urgent} דחופות · {stats.open} פתוחות בסך הכול</p>
+    {/if}
+    {#if snapshot.partial}<p role="status">הייבוא חלקי. אפשר לנסות שוב עם "עדכון נתונים".</p>{/if}
+    {#if hiddenError}<p role="alert">{hiddenError} <button type="button" class="retry" disabled={hiddenBusy} onclick={refreshHidden}>נסה שוב</button></p>{/if}
+    {#if !hiddenReady && hiddenBusy}
       <p role="status">טוען העדפות הסתרה...</p>
-    {:else if visible.length}
-      <div class="assignment-grid">
-        {#each visible as a (a.id)}
-          {@const submitted = isSubmitted(a)}
-          {@const statusUnknown = a.status === 'unknown'}
-          {@const due = a.due ? new Date(a.due * 1000) : null}
-          <article class="assignment-card">
-            <div class="assignment-heading">
-              <p class="course-name">{courseNames.get(String(a.courseId)) || 'קורס Moodle'}</p>
-              <h3><a href={a.url} target="_blank" rel="noopener noreferrer">{a.name}</a></h3>
-            </div>
-            <div class="assignment-details">
-              <div class="due-date">
-                <Icon name="calendar" size={14} />
-                {#if due}
-                  <time datetime={due.toISOString()}>{due.toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</time>
-                {:else}
-                  <span>ללא מועד הגשה</span>
-                {/if}
-              </div>
-              <span class="status" class:done={submitted} class:unknown={statusUnknown}>
-                {submitted ? 'הוגשה' : statusUnknown ? 'מצב הגשה לא ידוע' : 'לא הוגשה'}
-              </span>
-            </div>
-            <footer class="assignment-actions">
-              <button type="button" class="hide" disabled={hiddenBusy} onclick={() => setHidden(a.id, !showHidden)}>
-                <Icon name="eyeOff" size={14} />
-                {showHidden ? 'החזרה לרשימה' : 'הסתרה'}
-              </button>
-            </footer>
-          </article>
-        {/each}
-      </div>
+    {:else if !all.length}
+      <p class="quiet">אין מטלות בקורסים שיובאו.</p>
+    {:else if filterable}
+      <AssignmentFilters bind:view={() => view, changeView} {courses} onRestore={canRestore ? () => changeView(savedView()) : null} />
+      {#if matching.length !== all.length}
+        <p class="quiet" role="status">מוצגות {visible.length} מתוך {shown.length} מטלות</p>
+      {/if}
+      {#each sections as s (s.key)}{@render group(s.key, s.title, s.items, s.open)}{/each}
+      {#if !visible.length && matching.length !== all.length}<p class="quiet">אין מטלות שמתאימות לסינון.</p>{/if}
+      {#if !shown.length}<p class="quiet">כל המטלות מוסתרות. אפשר להחזיר אותן מ"מוסתרות".</p>{/if}
+      {#if hidden.length}{@render group('hidden', 'מוסתרות', hidden, false)}{/if}
     {:else}
-      <p>{showHidden ? 'אין מטלות מוסתרות.' : days ? 'אין מטלות בטווח שנבחר.' : 'אין מטלות להצגה.'}</p>
+      {#if sections[0]?.items.length}
+        <div class="assignment-grid">{#each sections[0].items as a (a.id)}{@render card(a)}{/each}</div>
+      {:else}{@render nothingUrgent()}{/if}
+      <a class="all-link" href="#/assignments">לכל המטלות ({shown.length})</a>
     {/if}
     <small>ההסתרה משפיעה על האתר בלבד.</small>
   {:else}<p>אפשר להשתמש באתר ללא Moodle.</p>{/if}
@@ -168,9 +226,6 @@
 </section>
 <style>
   .imported { padding: 20px; display: grid; gap: 12px; }
-  .filters { display: flex; flex-wrap: wrap; gap: 8px; }
-  .filters button { padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
-  .filters [aria-pressed="true"] { background: var(--green-tint); border-color: var(--green); color: var(--green); }
   .assignment-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
@@ -188,8 +243,8 @@
   }
   .assignment-heading { overflow-wrap: anywhere; }
   .course-name { color: var(--muted); font-size: 12px; line-height: 1.35; }
-  h3 { margin-top: 3px; color: var(--ink); font-size: 15px; line-height: 1.4; }
-  h3 a:hover { text-decoration: underline; }
+  .assignment-card h3 { margin-top: 3px; color: var(--ink); font-size: 15px; line-height: 1.4; }
+  .assignment-card h3 a:hover { text-decoration: underline; }
   .assignment-details { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
   .due-date { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
   .status { padding: 2px 7px; border-radius: 12px; background: #f8efd9; color: #68480d; font-size: 11px; font-weight: 600; }
@@ -198,7 +253,24 @@
   .assignment-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: auto; padding-top: 5px; border-top: 1px solid var(--line); }
   .assignment-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 3px 5px; border-radius: 6px; font-size: 12px; }
   .assignment-actions button:hover { background: var(--green-tint); }
+  .assignment-actions button:disabled, .restore-all:disabled { opacity: .6; cursor: wait; }
+  .retry { color: var(--green); font-weight: 700; text-decoration: underline; }
+  .restore { color: var(--green); font-weight: 600; }
   .hide { color: var(--muted); }
+  .days { padding: 2px 8px; border-radius: 12px; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 700; }
+  .days.urgent { background: #fdf0dc; color: #8a5210; }
+  .days.far { background: var(--green-soft); color: var(--green-dark); }
+  .days.soon { background: #fbe4e4; color: var(--danger); }
+  .group { display: grid; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .group-title button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 4px; border-radius: 8px; color: var(--ink); font-size: 16px; font-weight: 700; text-align: start; }
+  .group-title button:hover { background: var(--green-tint); }
+  .chevron { display: grid; transform: rotate(90deg); transition: transform .15s; }
+  .chevron.open { transform: none; }
+  .count { padding: 1px 9px; border-radius: 99px; background: var(--green-soft); color: var(--green-dark); font-size: 12px; }
+  .next { color: var(--green); font-weight: 700; text-decoration: underline; }
+  .quiet { color: var(--muted); font-size: 14px; }
+  .restore-all { justify-self: start; padding: 6px 12px; border: 1px solid #cfe0d2; border-radius: 9px; background: var(--green-tint); color: var(--green); font-size: 13px; font-weight: 700; }
+  .all-link { justify-self: start; color: var(--green); font-weight: 700; text-decoration: underline; }
   .refresh { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; color: var(--muted); }
   .refresh a { color: var(--green); text-decoration: underline; }
   .refresh-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid #cfe0d2; border-radius: 9px; background: var(--green-tint); color: var(--green); font-weight: 700; }

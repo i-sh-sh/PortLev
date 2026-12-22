@@ -1,5 +1,6 @@
 """personal assignment hiding preferences, independent of moodle data."""
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Response
 from google.cloud import firestore
@@ -13,9 +14,16 @@ NO_STORE_HEADERS = {'Cache-Control': 'no-store'}
 log = logging.getLogger('uvicorn.error')
 
 
+AssignmentId = Annotated[int, Field(gt=0, le=9007199254740991, strict=True)]
+
+
 class HiddenRequest(BaseModel):
-    assignment_id: int = Field(gt=0, le=9007199254740991, strict=True)
+    assignment_id: AssignmentId
     hidden: StrictBool
+
+
+class RestoreRequest(BaseModel):
+    assignment_ids: list[AssignmentId] = Field(min_length=1, max_length=5000)
 
 
 def _hidden_ids(document):
@@ -39,10 +47,20 @@ def get_hidden(user: CurrentUser, response: Response):
 @router.post('/hidden')
 def update_hidden(request: HiddenRequest, user: CurrentUser, response: Response):
     """change a single preference atomically without overwriting other assignments."""
+    ids = [request.assignment_id]
+    return _save(user, response, firestore.ArrayUnion(ids) if request.hidden else firestore.ArrayRemove(ids))
+
+
+@router.post('/hidden/restore')
+def restore_hidden(request: RestoreRequest, user: CurrentUser, response: Response):
+    """show many hidden assignments again in one request (AB#235)."""
+    return _save(user, response, firestore.ArrayRemove(request.assignment_ids))
+
+
+def _save(user, response, change):
     response.headers['Cache-Control'] = 'no-store'
     try:
         document = get_db().collection('users').document(user.uid)
-        change = firestore.ArrayUnion([request.assignment_id]) if request.hidden else firestore.ArrayRemove([request.assignment_id])
         document.set({HIDDEN_FIELD: change}, merge=True)
         return {'hidden_ids': _hidden_ids(document)}
     except Exception as exc:
