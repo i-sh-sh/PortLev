@@ -5,6 +5,7 @@
   import { session, refreshMoodleStatus } from '../lib/session.svelte.js';
   import { loadMoodle, removeMoodle, saveMoodle } from '../lib/moodleData.js';
   import { moodleErrorMessage } from '../lib/moodleErrors.js';
+  import { latestSemesterCourseIds } from '../lib/moodleSemester.js';
   import { openMoodleLogin, closeMoodleLogin } from '../lib/moodleLogin.js';
   import { takeMoodleToken } from '../lib/moodleHandoff.js';
   let snapshot = $state(loadMoodle(session.user.uid));
@@ -35,7 +36,7 @@
       const result = await apiPost('/api/moodle/courses', { token: value }, active.signal);
       if (active.signal.aborted || session.user?.uid !== uid) return;
       token = ''; courses = result;
-      selected = (snapshot?.courses || []).map(c => c.id).filter(id => result.some(c => c.id === id));
+      selected = latestSemesterCourseIds(result);
       closeMoodleLogin(); step = 'courses';
       void refreshMoodleStatus();
     } catch (e) {
@@ -115,7 +116,7 @@
       <p>נבחרו {selected.length} מתוך {courses.length} קורסים (עד 100)</p>
       <div class="courses">
         {#each visible as course}
-          <label><input type="checkbox" value={course.id} bind:group={selected} disabled={busy} />{course.fullname} — {course.shortname}</label>
+          <label><input type="checkbox" value={course.id} bind:group={selected} disabled={busy} />{course.fullname || course.shortname}</label>
         {:else}<p>{courses.length ? 'אין קורסים התואמים לחיפוש' : 'לא נמצאו קורסים בחשבון'}</p>{/each}
       </div>
       <button class="btn-primary" disabled={busy || selected.length < 1 || selected.length > 100} onclick={importSelected}>ייבוא</button>
