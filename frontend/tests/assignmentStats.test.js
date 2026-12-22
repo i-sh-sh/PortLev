@@ -16,7 +16,6 @@ function snapshot() {
       { id: 5, due: due(20), status: 'new' },
       { id: 6, due: due(23), status: 'submitted' },
     ],
-    preferences: {},
   };
 }
 
@@ -52,18 +51,22 @@ test('counts are zero without assignments', () => {
 
 test('hidden assignments are not counted', () => {
   const data = snapshot();
-  data.preferences = { 1: { hidden: true }, 6: { hidden: true } };
-  assert.deepEqual(assignmentStats(data, now), { open: 4, urgent: 1, submitted: 0 });
+  assert.deepEqual(assignmentStats(data, now, [1, 6]), { open: 4, urgent: 1, submitted: 0 });
+  assert.deepEqual(assignmentStats(data, now, [6]), { open: 5, urgent: 2, submitted: 0 });
 });
 
-test('submitting and cancelling a submission update the counts', t => {
+test('submission status changes received from Moodle update the counts', t => {
   const dashboard = openDashboard(t);
   assert.deepEqual(dashboard.stats, { open: 5, urgent: 2, submitted: 1 });
 
-  saveMoodle('user', { ...loadMoodle('user'), preferences: { 1: { completed: true } } });
+  const submitted = loadMoodle('user');
+  submitted.assignments[0].status = 'submitted';
+  saveMoodle('user', submitted);
   assert.deepEqual(dashboard.stats, { open: 4, urgent: 1, submitted: 2 });
 
-  saveMoodle('user', { ...loadMoodle('user'), preferences: { 1: { completed: false } } });
+  const reopened = loadMoodle('user');
+  reopened.assignments[0].status = 'reopened';
+  saveMoodle('user', reopened);
   assert.deepEqual(dashboard.stats, { open: 5, urgent: 2, submitted: 1 });
 });
 
