@@ -14,6 +14,7 @@
 | moodleConnectedAt | timestamp | מתי נשמר הטוקן |
 | moodleTokenExpiredAt | timestamp \| null | מתי המודל דחה את הטוקן השמור (#66). הסנכרון של אוראל ממלא אותו כשהמודל מחזיר שהטוקן לא תקין, וחיבור מחדש מאפס אותו ל-null. כשהוא מלא, מוצג למשתמש באנר "החיבור למודל פג" |
 | moodleSelectedCourses | array of maps `{ id, fullname }` | בחירת הקורסים מהייבוא האחרון. `id` הוא מזהה הקורס במודל, ו־`fullname` הוא שמו המלא כפי שהתקבל ממודל. השדה נוצר בייבוא מוצלח ונמחק בניתוק Moodle. |
+| moodleHiddenAssignmentIds | array of integers | מזהי מטלות Moodle שהמשתמש הסתיר. נשמרים בנפרד מהייבוא ונשארים לאחר רענון או ניתוק Moodle. |
 | lastSyncAt | timestamp | הסנכרון האחרון מהמודל |
 
 ### כללים לטוקן של המודל
