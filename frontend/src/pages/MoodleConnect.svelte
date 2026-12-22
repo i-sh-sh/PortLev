@@ -1,5 +1,5 @@
 <script>
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { apiPost } from '../lib/api.js';
   import { session, refreshMoodleStatus } from '../lib/session.svelte.js';
   import { loadMoodle, removeMoodle, saveMoodle } from '../lib/moodleData.js';
@@ -23,6 +23,12 @@
     closeMoodleLogin();
   }
   onDestroy(cancel);
+  // Keep the numbers here correct when the sidebar button refreshes the data (#222).
+  onMount(() => {
+    const update = () => snapshot = loadMoodle(session.user?.uid);
+    window.addEventListener('moodle-changed', update);
+    return () => window.removeEventListener('moodle-changed', update);
+  });
   function openLogin() {
     openMoodleLogin();
   }
@@ -96,7 +102,7 @@
     {#if snapshot.partial}<p role="status">הייבוא חלקי: Moodle החזיר אזהרות או שחסרים נתונים מחלק מהקורסים.</p>{/if}
   {/if}
   {#if step === 'summary'}
-    <button class="btn-primary" onclick={() => { step = 'login'; }}>{snapshot ? 'עדכון הייבוא' : 'חיבור Moodle'}</button>
+    <button class="btn-primary" onclick={() => { step = 'login'; }}>{snapshot ? 'החלפת קורסים' : 'חיבור Moodle'}</button>
     {#if snapshot}<button onclick={() => { removeMoodle(session.user.uid); snapshot = null; }}>הסרת הייבוא המקומי</button>{/if}
     <a href="#/dashboard">חזרה לאתר</a>
   {:else}

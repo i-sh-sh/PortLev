@@ -1,8 +1,12 @@
 <!-- Frame for the internal pages: sidebar + top bar. Shared — change in coordination. -->
 <script>
+  import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import logo from '../assets/portlev-icon.png';
   import { session, logout } from '../lib/session.svelte.js';
+  import { loadMoodle } from '../lib/moodleData.js';
+  import { canRefresh } from '../lib/moodleRefresh.js';
+  import { moodleSync, refreshMoodle, clearMoodleSync } from '../lib/moodleSync.svelte.js';
 
   let { hash, title, backend, children } = $props();
 
@@ -20,10 +24,22 @@
   const moodleButtons = {
     none: { label: 'חיבור ל-Moodle', icon: 'link' },
     unknown: { label: 'חיבור ל-Moodle', icon: 'link' },
-    connected: { label: 'עדכון Moodle', icon: 'refresh' },
+    connected: { label: 'ייבוא מ-Moodle', icon: 'link' },
     expired: { label: 'התחברות מחדש ל-Moodle', icon: 'alert' },
   };
   let moodleButton = $derived(moodleButtons[session.moodle] ?? moodleButtons.none);
+
+  // Connected and already imported: the button refreshes the data in place (#222),
+  // with no Moodle window. Otherwise it leads to the connection page.
+  const hasImport = () => canRefresh(loadMoodle(session.user?.uid));
+  let imported = $state(hasImport());
+  let refreshable = $derived(session.moodle === 'connected' && imported);
+  onMount(() => {
+    clearMoodleSync();
+    const update = () => imported = hasImport();
+    window.addEventListener('moodle-changed', update);
+    return () => window.removeEventListener('moodle-changed', update);
+  });
 
   // "Connection expired" banner. Closing it hides it for this tab only (logout clears it).
   const BANNER_KEY = 'portlev-moodle-banner-closed';
@@ -67,11 +83,23 @@
     </nav>
 
     <div class="bottom">
-      <a href="#/moodle" class="moodle" class:connected={session.moodle === 'connected'}
-        class:expired={session.moodle === 'expired'} aria-current={hash === '#/moodle' ? 'page' : undefined}>
-        <Icon name={moodleButton.icon} />{moodleButton.label}
-      </a>
-      {#if session.moodle === 'connected'}
+      {#if refreshable}
+        <button type="button" class="moodle connected" disabled={moodleSync.busy} onclick={refreshMoodle}>
+          <Icon name="refresh" />{moodleSync.busy ? 'מעדכן נתונים…' : 'עדכון נתוני Moodle'}
+        </button>
+      {:else}
+        <a href="#/moodle" class="moodle" class:connected={session.moodle === 'connected'}
+          class:expired={session.moodle === 'expired'} aria-current={hash === '#/moodle' ? 'page' : undefined}>
+          <Icon name={moodleButton.icon} />{moodleButton.label}
+        </a>
+      {/if}
+      {#if refreshable && moodleSync.error}
+        <small class="moodle-state warn" role="alert">
+          <span>{moodleSync.error}{#if moodleSync.reconnect}{' '}<a href="#/moodle">התחברות מחדש</a>{/if}</span>
+        </small>
+      {:else if refreshable && moodleSync.message}
+        <small class="moodle-state ok" role="status"><span class="dot ok"></span>{moodleSync.message}</small>
+      {:else if session.moodle === 'connected'}
         <small class="moodle-state ok"><span class="dot ok"></span>מחובר למודל</small>
       {:else if session.moodle === 'expired'}
         <small class="moodle-state warn"><span class="dot warn"></span>החיבור למודל פג</small>
@@ -137,11 +165,13 @@
   .moodle:hover, .moodle[aria-current='page'] { background: #1a4134; }
   .moodle.connected { background: var(--green-tint); color: var(--green); border: 1px solid #cfe0d2; }
   .moodle.connected:hover, .moodle.connected[aria-current='page'] { background: var(--green-soft); }
+  .moodle:disabled { opacity: .7; cursor: wait; }
   .moodle.expired { background: #9a5b12; }
   .moodle.expired:hover, .moodle.expired[aria-current='page'] { background: #7f4a0e; }
   .moodle-state { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: -4px; font-size: 12px; }
   .moodle-state.ok { color: #2e6b4c; }
-  .moodle-state.warn { color: #8a5210; }
+  .moodle-state.warn { color: #8a5210; text-align: center; }
+  .moodle-state a { font-weight: 700; text-decoration: underline; }
 
   .user { display: flex; align-items: center; gap: 10px; padding-top: 12px; border-top: 1px solid #f0f1ed; }
   .user > div { flex: 1; min-width: 0; }
