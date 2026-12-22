@@ -1,12 +1,13 @@
 <!-- Frame for the internal pages: sidebar + top bar. Shared — change in coordination. -->
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import logo from '../assets/portlev-icon.png';
   import { session, logout } from '../lib/session.svelte.js';
   import { loadMoodle } from '../lib/moodleData.js';
   import { canRefresh } from '../lib/moodleRefresh.js';
-  import { moodleSync, refreshMoodle, clearMoodleSync } from '../lib/moodleSync.svelte.js';
+  import { moodleSync, refreshMoodle, autoRefreshMoodle, clearMoodleSync } from '../lib/moodleSync.svelte.js';
+  import { requestRefresh } from '../lib/moodleAutoRefresh.js';
 
   let { hash, title, backend, children } = $props();
 
@@ -34,12 +35,28 @@
   const hasImport = () => canRefresh(loadMoodle(session.user?.uid));
   let imported = $state(hasImport());
   let refreshable = $derived(session.moodle === 'connected' && imported);
+  // Refresh by itself at login, every half hour, and on coming back to the tab (#223).
+  // Not on the connection page, where the student may be choosing other courses.
+  const CHECK_EVERY_MS = 60 * 1000;
+  const autoRefresh = () => { if (hash !== '#/moodle') autoRefreshMoodle(); };
   onMount(() => {
     clearMoodleSync();
+    if (session.freshLogin) {
+      session.freshLogin = false;
+      requestRefresh(session.user.uid);
+    }
     const update = () => imported = hasImport();
+    const timer = setInterval(autoRefresh, CHECK_EVERY_MS);
     window.addEventListener('moodle-changed', update);
-    return () => window.removeEventListener('moodle-changed', update);
+    document.addEventListener('visibilitychange', autoRefresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('moodle-changed', update);
+      document.removeEventListener('visibilitychange', autoRefresh);
+    };
   });
+  // The connection state arrives from the server a moment after the page opens.
+  $effect(() => { if (refreshable && hash !== '#/moodle') untrack(autoRefresh); });
 
   // "Connection expired" banner. Closing it hides it for this tab only (logout clears it).
   const BANNER_KEY = 'portlev-moodle-banner-closed';
