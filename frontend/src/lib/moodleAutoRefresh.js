@@ -24,6 +24,18 @@ function save(uid, times) {
 export const noteAttempt = (uid, now = Date.now()) => save(uid, { ...refreshTimes(uid), attemptedAt: now });
 export const noteSuccess = (uid, now = Date.now()) => save(uid, { attemptedAt: now, succeededAt: now });
 
+// 'היום ב-17:30' for the "last updated" line (#229). Empty when there was no success yet.
+export function lastUpdatedLabel(succeededAt, now = new Date()) {
+  if (!succeededAt) return '';
+  const time = new Date(succeededAt);
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const clock = time.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+  const day = time.toDateString() === now.toDateString() ? 'היום'
+    : time.toDateString() === yesterday.toDateString() ? 'אתמול'
+    : `ב-${time.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric' })}`;
+  return `${day} ב-${clock}`;
+}
+
 // A new login always refreshes, even if the last refresh was a minute ago.
 export function requestRefresh(uid) {
   const { succeededAt } = refreshTimes(uid);

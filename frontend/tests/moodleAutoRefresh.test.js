@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isDue, noteAttempt, noteSuccess, refreshTimes, requestRefresh, REFRESH_EVERY_MS, shouldAutoRefresh,
+  isDue, lastUpdatedLabel, noteAttempt, noteSuccess, refreshTimes, requestRefresh, REFRESH_EVERY_MS, shouldAutoRefresh,
 } from '../src/lib/moodleAutoRefresh.js';
 
 const start = new Date(2026, 11, 22, 18).getTime();
@@ -37,6 +37,14 @@ test('a failed attempt also waits half an hour, and keeps the last success time'
   noteAttempt(uid, later);
   assert.equal(isDue(uid, later + 60_000), false);
   assert.deepEqual(refreshTimes(uid), { attemptedAt: later, succeededAt: start });
+});
+
+test('the last updated line: today, yesterday or a date, and nothing before a success', () => {
+  const label = (...time) => lastUpdatedLabel(new Date(...time).getTime(), new Date(2027, 0, 1, 0, 5));
+  assert.equal(label(2027, 0, 1, 0, 1), 'היום ב-00:01');
+  assert.equal(label(2026, 11, 31, 23, 58), 'אתמול ב-23:58');
+  assert.equal(label(2026, 11, 30, 9, 5), 'ב-30.12.2026 ב-09:05');
+  assert.equal(lastUpdatedLabel(0), '');
 });
 
 test('a new login makes a refresh due at once', t => {
