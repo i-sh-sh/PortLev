@@ -59,6 +59,7 @@ export function dueLabel(assignment, now = new Date()) {
 export const defaultView = Object.freeze({
   query: '', courseId: '', term: '', status: '', days: 0, urgentOnly: false, sort: 'urgency', reverse: false,
 });
+export const isDefaultView = view => Object.keys(defaultView).every(key => view[key] === defaultView[key]);
 // 'urgency' is the default screen: this week on top, the rest folded. 'due' is one full list by time.
 export const sorts = { urgency: 'הכי דחופות לשבוע הקרוב', due: 'זמן (כל המטלות)', course: 'שם הקורס' };
 

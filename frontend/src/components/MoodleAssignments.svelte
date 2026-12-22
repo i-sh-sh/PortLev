@@ -9,7 +9,7 @@
   import { loadHiddenIds, cacheHiddenIds, hasHiddenCache, splitByHidden } from '../lib/moodleHidden.js';
   import { assignmentStats } from '../lib/assignmentStats.js';
   import {
-    assignmentSections, daysLeft, defaultView, dueLabel, filterAssignments, statusLabels, statusOf, urgencyOf, validView,
+    assignmentSections, daysLeft, defaultView, dueLabel, filterAssignments, isDefaultView, statusLabels, statusOf, urgencyOf, validView,
   } from '../lib/assignmentView.js';
   import { courseTitle } from '../lib/moodleSemester.js';
   import { canRefresh } from '../lib/moodleRefresh.js';
@@ -20,21 +20,15 @@
   let now = $state(new Date());
   let snapshot = $state(loadMoodle(uid));
 
-  // The chosen filters and open sections are kept until the tab closes or the student logs out.
+  // The screen always opens on the most urgent assignments, so an old filter cannot hide one.
+  // The last choice is kept until the tab closes or the student logs out, one click away.
   const viewKey = `portlev:assignments-view:${uid}`;
   function savedView() {
-    try { return JSON.parse(sessionStorage.getItem(viewKey)) ?? {}; } catch { return {}; }
+    try { return validView(JSON.parse(sessionStorage.getItem(viewKey)), snapshot?.courses ?? []); } catch { return defaultView; }
   }
-  // svelte-ignore state_referenced_locally (only the starting value is needed)
-  const saved = filterable ? savedView() : {};
-  // svelte-ignore state_referenced_locally (only the starting value is needed)
-  let view = $state.raw(validView(saved.view, snapshot?.courses ?? []));
-  let toggled = $state(saved.toggled ?? {}); // sections the student opened or closed by hand
-  $effect(() => {
-    if (!filterable) return;
-    const value = JSON.stringify({ view, toggled });
-    try { sessionStorage.setItem(viewKey, value); } catch { /* the choices just won't be remembered */ }
-  });
+  let view = $state.raw(defaultView);
+  let toggled = $state({}); // sections the student opened or closed by hand
+  let canRestore = $state(!isDefaultView(savedView())); // until the student chooses something else
 
   // Hidden assignments are saved on the server (אוראל, #231). The browser copy is shown first,
   // so only a first visit has to wait for the server.
@@ -111,7 +105,13 @@
 
   const isOpen = (key, start) => toggled[key] ?? start;
   // Another sort or filter starts from its own default, without old open/closed choices.
-  function changeView(next) { view = next; toggled = {}; }
+  function changeView(next) {
+    if (isDefaultView(next) && isDefaultView(view)) return; // nothing changed, keep the last choice
+    view = next;
+    toggled = {};
+    canRestore = false;
+    try { sessionStorage.setItem(viewKey, JSON.stringify(next)); } catch { /* the choice just won't be remembered */ }
+  }
 </script>
 
 {#snippet card(a, isHidden = false)}
@@ -195,7 +195,7 @@
     {:else if !all.length}
       <p class="quiet">אין מטלות בקורסים שיובאו.</p>
     {:else if filterable}
-      <AssignmentFilters bind:view={() => view, changeView} {courses} />
+      <AssignmentFilters bind:view={() => view, changeView} {courses} onRestore={canRestore ? () => changeView(savedView()) : null} />
       {#if matching.length !== all.length}
         <p class="quiet" role="status">מוצגות {visible.length} מתוך {shown.length} מטלות</p>
       {/if}

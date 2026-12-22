@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   activeFilters, assignmentSections, daysLeft, defaultView, dueLabel, filterAssignments,
-  statusOf, termOptions, urgencyOf, validView,
+  isDefaultView, statusOf, termOptions, urgencyOf, validView,
 } from '../src/lib/assignmentView.js';
 import { assignmentStats } from '../src/lib/assignmentStats.js';
 import { courseTerm, courseTitle, hebrewYear } from '../src/lib/moodleSemester.js';
@@ -143,6 +143,9 @@ test('terms come only from the imported courses, newest first', () => {
 
 test('saved choices that no longer fit are dropped', () => {
   assert.deepEqual(validView(null, courses), defaultView);
+  assert.equal(isDefaultView(validView({}, courses)), true);
+  assert.equal(isDefaultView(view({ sort: 'due' })), false);
+  assert.equal(isDefaultView(view({ courseId: '1' })), false);
   assert.deepEqual(validView({ courseId: '9', term: '5700', sort: 'toString', status: 'toString', days: 'x', extra: 1 }, courses), defaultView);
   const good = view({ courseId: '1', term: '5787.2', sort: 'due', reverse: true });
   assert.deepEqual(validView(good, courses), good);

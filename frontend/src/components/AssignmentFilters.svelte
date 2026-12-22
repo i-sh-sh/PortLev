@@ -4,7 +4,7 @@
   import { activeFilters, defaultView, inTerm, sorts, statusFilters, termOptions } from '../lib/assignmentView.js';
   import { courseTitle } from '../lib/moodleSemester.js';
 
-  let { view = $bindable(), courses } = $props();
+  let { view = $bindable(), courses, onRestore = null } = $props();
   const ranges = [
     { days: 0, label: 'כל המועדים' },
     { days: 1, label: 'היום' },
@@ -35,6 +35,9 @@
   <button type="button" aria-expanded={open} aria-controls="assignment-filters" onclick={() => { open = !open; }}>
     סינון ומיון{count ? ` (${count})` : ''}<span class="chevron" class:open><Icon name="chevron" size={14} /></span>
   </button>
+  {#if onRestore}
+    <button type="button" class="clear" onclick={onRestore}>חזרה לתצוגה הקודמת</button>
+  {/if}
   {#if count}
     <button type="button" class="clear" onclick={() => { view = { ...defaultView, sort: view.sort, reverse: view.reverse }; }}>ניקוי הסינון</button>
   {/if}
