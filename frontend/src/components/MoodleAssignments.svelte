@@ -9,7 +9,7 @@
   import { loadHiddenIds, cacheHiddenIds, hasHiddenCache, splitByHidden } from '../lib/moodleHidden.js';
   import { assignmentStats } from '../lib/assignmentStats.js';
   import {
-    assignmentSections, daysLeft, defaultView, dueLabel, filterAssignments, isDefaultView, statusLabels, statusOf, urgencyOf, validView,
+    assignmentSections, defaultView, dueLabel, dueTone, filterAssignments, isDefaultView, statusLabels, statusOf, urgencyOf, validView,
   } from '../lib/assignmentView.js';
   import { courseTitle } from '../lib/moodleSemester.js';
   import { canRefresh } from '../lib/moodleRefresh.js';
@@ -117,7 +117,6 @@
 {#snippet card(a, isHidden = false)}
   {@const submitted = isSubmitted(a)}
   {@const status = statusOf(a, now)}
-  {@const urgency = urgencyOf(a, submitted, now)}
   {@const due = a.due ? new Date(a.due * 1000) : null}
   {@const label = submitted ? '' : dueLabel(a, now)}
   <article class="assignment-card">
@@ -127,7 +126,7 @@
     </div>
     <div class="assignment-details">
       {#if label}
-        <span class="days" class:urgent={urgency === 'urgent'} class:soon={urgency === 'urgent' && daysLeft(a, now) <= 1}>{label}</span>
+        <span class="days {dueTone(a, now)}">{label}</span>
       {/if}
       <div class="due-date">
         <Icon name="calendar" size={14} />
@@ -260,6 +259,7 @@
   .hide { color: var(--muted); }
   .days { padding: 2px 8px; border-radius: 12px; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 700; }
   .days.urgent { background: #fdf0dc; color: #8a5210; }
+  .days.far { background: var(--green-soft); color: var(--green-dark); }
   .days.soon { background: #fbe4e4; color: var(--danger); }
   .group { display: grid; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
   .group-title button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 4px; border-radius: 8px; color: var(--ink); font-size: 16px; font-weight: 700; text-align: start; }

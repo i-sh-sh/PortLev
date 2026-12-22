@@ -45,6 +45,13 @@ export function urgencyOf(assignment, done, now = new Date()) {
   return days < URGENT_DAYS ? 'urgent' : 'later';
 }
 
+// Tag color: red up to 48 hours before the due time, orange later this week, green when far.
+export function dueTone(assignment, now = new Date()) {
+  const urgency = urgencyOf(assignment, false, now);
+  if (urgency !== 'urgent') return urgency === 'later' ? 'far' : '';
+  return assignment.due * 1000 - now.getTime() <= 2 * DAY_MS ? 'soon' : 'urgent';
+}
+
 // Neutral wording for the past; whether it is late is part of the submission status.
 export function dueLabel(assignment, now = new Date()) {
   const days = daysLeft(assignment, now);
@@ -53,7 +60,7 @@ export function dueLabel(assignment, now = new Date()) {
   if (days === 1) return 'מחר';
   if (days === -1) return 'עבר אתמול';
   const count = Math.abs(days) === 2 ? 'יומיים' : `${Math.abs(days)} ימים`;
-  return days > 0 ? `עוד ${count}` : `עבר לפני ${count}`;
+  return days > 0 ? `בעוד ${count}` : `עבר לפני ${count}`;
 }
 
 export const defaultView = Object.freeze({

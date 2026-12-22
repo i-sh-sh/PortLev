@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  activeFilters, assignmentSections, daysLeft, defaultView, dueLabel, filterAssignments,
+  activeFilters, assignmentSections, daysLeft, defaultView, dueLabel, dueTone, filterAssignments,
   isDefaultView, statusOf, termOptions, urgencyOf, validView,
 } from '../src/lib/assignmentView.js';
 import { assignmentStats } from '../src/lib/assignmentStats.js';
@@ -73,12 +73,23 @@ test('due labels', () => {
   assert.equal(label(22), 'היום');
   assert.equal(label(22, 9, 0), 'המועד עבר היום');
   assert.equal(label(23), 'מחר');
-  assert.equal(label(24), 'עוד יומיים');
-  assert.equal(label(27), 'עוד 5 ימים');
+  assert.equal(label(24), 'בעוד יומיים');
+  assert.equal(label(27), 'בעוד 5 ימים');
   assert.equal(label(21), 'עבר אתמול');
   assert.equal(label(20), 'עבר לפני יומיים');
   assert.equal(label(-20), '');
   assert.equal(dueLabel({ due: null }, now), '');
+});
+
+test('tag color: red up to 48 hours, orange this week, green when far', () => {
+  const tone = (day, ...time) => dueTone({ due: due(day, ...time) }, now); // now is 22.12 at 15:00
+  assert.equal(tone(22, 15, 1), 'soon');
+  assert.equal(tone(24, 15, 0), 'soon'); // exactly 48 hours
+  assert.equal(tone(24, 15, 1), 'urgent');
+  assert.equal(tone(28, 23, 59), 'urgent');
+  assert.equal(tone(29, 0, 0), 'far');
+  assert.equal(tone(21), ''); // passed
+  assert.equal(dueTone({ due: null }, now), '');
 });
 
 test('by default only the urgent section is open, nearest first', () => {
