@@ -101,7 +101,7 @@
   let matching = $derived(filterAssignments(all, view, context));
   let split = $derived(splitByHidden(matching, hiddenIds));
   let visible = $derived(split.visible);
-  let hidden = $derived(assignmentSections(split.hidden, { ...defaultView, sort: 'due', reverse: true }, context)[0].items);
+  let hidden = $derived(assignmentSections(split.hidden, { ...defaultView, sort: 'due' }, context)[0].items);
   let sections = $derived(assignmentSections(visible, view, context).filter(s => filterable || s.key === 'urgent'));
   let stats = $derived(assignmentStats(snapshot, now, hiddenIds));
 
@@ -173,7 +173,7 @@
 {/snippet}
 
 <section class="card imported">
-  <h2>{filterable ? 'מטלות והגשות' : 'דחוף השבוע'}</h2>
+  <h2>{filterable ? 'מטלות והגשות' : 'הכי דחופות לשבוע הקרוב'}</h2>
   {#if snapshot}
     {#if filterable}
       <p>{stats.urgent} דחופות · {stats.open} פתוחות בסך הכול</p>

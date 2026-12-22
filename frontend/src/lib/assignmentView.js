@@ -37,7 +37,8 @@ export function dueLabel(assignment, now = new Date()) {
 export const defaultView = Object.freeze({
   query: '', courseId: '', term: '', days: 0, urgentOnly: false, sort: 'urgency', reverse: false,
 });
-export const sorts = { urgency: 'דחיפות', due: 'מועד הגשה', course: 'שם הקורס' };
+// 'urgency' is the default screen: this week on top, the rest folded. 'due' is one full list by time.
+export const sorts = { urgency: 'הכי דחופות לשבוע הקרוב', due: 'זמן (כל המטלות)', course: 'שם הקורס' };
 
 export const activeFilters = view =>
   [view.query.trim(), view.courseId, view.term, view.days, view.urgentOnly].filter(Boolean).length;
@@ -82,7 +83,7 @@ const byDue = direction => (a, b) => {
 };
 
 const urgencySections = {
-  urgent: { title: 'דחופות לשבוע הקרוב', direction: 1 },
+  urgent: { title: 'הכי דחופות לשבוע הקרוב', direction: 1 },
   later: { title: 'בהמשך', direction: 1 },
   none: { title: 'בלי מועד הגשה', direction: 1 },
   past: { title: 'המועד עבר', direction: -1 },
@@ -97,9 +98,6 @@ const reversedOrder = ['past', 'later', 'urgent', 'none', 'done'];
 export function assignmentSections(assignments, view, { courses, isDone, now = new Date() }) {
   const turn = view.reverse ? -1 : 1;
   const narrowed = activeFilters(view) > 0;
-  if (view.sort === 'due') {
-    return [{ key: 'all', title: 'כל המטלות', items: [...assignments].sort(byDue(turn)), open: true }];
-  }
   if (view.sort === 'course') {
     const sections = courses
       .map(course => ({
@@ -114,11 +112,16 @@ export function assignmentSections(assignments, view, { courses, isDone, now = n
   const groups = Object.fromEntries(urgencyOrder.map(key => [key, []]));
   for (const a of assignments) groups[urgencyOf(a, isDone(a), now)].push(a);
   const order = view.reverse ? reversedOrder : urgencyOrder;
+  for (const key of order) groups[key].sort(byDue(turn * urgencySections[key].direction));
+  // One list from the most urgent to the least (or back). Plain date order would start with old ones.
+  if (view.sort === 'due') {
+    return [{ key: 'all', title: 'כל המטלות', items: order.flatMap(key => groups[key]), open: true }];
+  }
   return order
     .map((key, index) => ({
       key,
       title: urgencySections[key].title,
-      items: groups[key].sort(byDue(turn * urgencySections[key].direction)),
+      items: groups[key],
       open: narrowed || index === 0,
     }))
     // The urgent section stays even when empty, to say there is nothing urgent.

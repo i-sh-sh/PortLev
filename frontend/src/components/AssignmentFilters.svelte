@@ -14,14 +14,13 @@
   ];
   const directions = {
     urgency: ['הדחופות קודם', 'הישנות קודם'],
-    due: ['מהמוקדם למאוחר', 'מהמאוחר למוקדם'],
+    due: ['מהדחופה ביותר לפחות דחופה', 'מהפחות דחופה לדחופה ביותר'],
     course: ['א עד ת', 'ת עד א'],
   };
   let open = $state(false);
   let years = $derived(termOptions(courses));
   let termCourses = $derived(courses.filter(c => inTerm(c, view.term)));
-  // The urgent button shows its own state, so it is not part of the number on the panel button.
-  let count = $derived(activeFilters(view) - (view.urgentOnly ? 1 : 0));
+  let count = $derived(activeFilters(view));
 
   const set = change => { view = { ...view, ...change }; };
   function setTerm(term) {
@@ -31,11 +30,12 @@
 </script>
 
 <div class="bar">
-  <button type="button" aria-pressed={view.urgentOnly} onclick={() => set({ urgentOnly: !view.urgentOnly })}>דחופות בלבד</button>
+  <button type="button" aria-pressed={view.sort === 'urgency'} onclick={() => set({ sort: 'urgency', reverse: false })}>{sorts.urgency}</button>
+  <button type="button" aria-pressed={view.sort === 'due'} onclick={() => set({ sort: 'due', reverse: false })}>כל המטלות</button>
   <button type="button" aria-expanded={open} aria-controls="assignment-filters" onclick={() => { open = !open; }}>
     סינון ומיון{count ? ` (${count})` : ''}<span class="chevron" class:open><Icon name="chevron" size={14} /></span>
   </button>
-  {#if activeFilters(view)}
+  {#if count}
     <button type="button" class="clear" onclick={() => { view = { ...defaultView, sort: view.sort, reverse: view.reverse }; }}>ניקוי הסינון</button>
   {/if}
 </div>
@@ -68,6 +68,10 @@
         {#each ranges as range (range.days)}<option value={String(range.days)}>{range.label}</option>{/each}
       </select>
     </label>
+    <div class="direction">
+      <span id="urgent-label">דחיפות</span>
+      <button type="button" aria-describedby="urgent-label" aria-pressed={view.urgentOnly} onclick={() => set({ urgentOnly: !view.urgentOnly })}>דחופות בלבד</button>
+    </div>
     <label>מיון לפי
       <select value={view.sort} onchange={e => set({ sort: e.currentTarget.value, reverse: false })}>
         {#each Object.entries(sorts) as [key, label] (key)}<option value={key}>{label}</option>{/each}
@@ -95,5 +99,6 @@
   .wide { grid-column: 1 / -1; }
   label, .direction { display: grid; gap: 5px; align-content: start; min-width: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
   input, select, .direction button { width: 100%; min-height: 38px; padding: 0 10px; border: 1px solid #dbe5db; border-radius: 9px; background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 400; }
+  .direction [aria-pressed='true'] { background: var(--green); color: #fff; }
   select:focus-visible { outline: 3px solid #89b79d; outline-offset: 2px; }
 </style>

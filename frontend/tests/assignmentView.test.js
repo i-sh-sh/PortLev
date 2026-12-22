@@ -79,9 +79,13 @@ test('reversed urgency starts with the oldest', () => {
   assert.equal(sections({ reverse: true })[0][2], true);
 });
 
-test('sorting by due date and by course, both directions', () => {
-  assert.deepEqual(sections({ sort: 'due' }), [['all', [7, 4, 2, 6, 1, 3, 5], true]]);
-  assert.deepEqual(sections({ sort: 'due', reverse: true }), [['all', [3, 1, 6, 2, 4, 7, 5], true]]);
+test('by time: one open list from the most urgent to the least, and back', () => {
+  assert.deepEqual(sections({ sort: 'due' }), [['all', [2, 1, 3, 5, 4, 7, 6], true]]);
+  // Reversed: the old ones, then from the farthest date to the nearest. Submitted stay last.
+  assert.deepEqual(sections({ sort: 'due', reverse: true }), [['all', [7, 4, 3, 1, 2, 5, 6], true]]);
+});
+
+test('sorting by course, both directions', () => {
   const byCourse = sections({ sort: 'course' });
   assert.deepEqual(byCourse.map(s => s[0]), ['course-2', 'course-1', 'course-3']);
   assert.deepEqual(byCourse[1][1], [2, 6, 1]);
