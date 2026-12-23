@@ -15,13 +15,15 @@ import { clearMoodleHandoff } from './moodleHandoff.js';
 export const session = $state({ user: null, ready: false, moodle: 'unknown', freshLogin: false });
 
 onAuthStateChanged(auth, (user) => {
-  session.user = user ? { uid: user.uid, email: user.email } : null;
+  session.user = user ? { uid: user.uid, email: user.email, name: user.displayName || '' } : null;
   session.ready = true;
   if (user) refreshMoodleStatus();
   else session.moodle = 'unknown';
 });
 
 function applyProfile(profile) {
+  if (session.user?.uid !== profile?.uid) return profile;
+  session.user.name = profile.name || session.user.name;
   session.moodle = ['none', 'connected', 'expired'].includes(profile?.moodle) ? profile.moodle : 'unknown';
   return profile;
 }

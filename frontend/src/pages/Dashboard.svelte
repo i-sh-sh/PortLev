@@ -31,7 +31,7 @@
 </script>
 
 <section class="hello">
-  <h1>שלום{session.user?.email ? `, ${session.user.email.split('@')[0]}` : ''} 👋</h1>
+  <h1>שלום{session.user?.name ? `, ${session.user.name}` : ''} 👋</h1>
   <p>{today}</p>
 </section>
 
