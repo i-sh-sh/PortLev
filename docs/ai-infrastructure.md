@@ -5,7 +5,7 @@
 ## 1. בחירת ספק ומודל והנימוקים
 
 - **ספק:** Google Gemini Developer API (`https://generativelanguage.googleapis.com/v1beta`)
-- **מודל ברירת מחדל (טקסט + תמונה/PDF):** `gemini-2.5-flash`
+- **מודל ברירת מחדל (טקסט + תמונה/PDF):** `gemini-3.5-flash-lite`
 
 **נימוקים:**
 1. **מולטימודאליות מובנית במודל אחד:** תומך גם בשיחות טקסט בעברית (העוזר האקדמי `#5–#10`) וגם בפענוח צילומי מסך וקובצי PDF של מערכת שעות (`#11`) בלי להחזיק שני ספקים נפרדים. עדיין קיים `AI_VISION_MODEL` נפרד ב־`.env` אם יידרש להחליף מודל לתמונות בעתיד.
@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | `AI_PROVIDER` | `gemini` (ב־`.env.example`: `mock`) | `mock` לפיתוח/בדיקות ללא מפתח, או `gemini` מול API אמיתי. |
 | `AI_API_KEY` | ריק | מפתח ה־API מ־Google AI Studio (תומך גם בשם החלופי `GEMINI_API_KEY`). |
-| `AI_MODEL` | `gemini-2.5-flash` | מודל ברירת מחדל לבקשות טקסט. |
+| `AI_MODEL` | `gemini-3.5-flash-lite` | מודל ברירת מחדל לבקשות טקסט. |
 | `AI_VISION_MODEL` | כמו `AI_MODEL` | מודל לבקשות עם קבצים מצורפים (תמונה / PDF). |
 | `AI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | כתובת שירות ה־AI (חייבת להתחיל ב־`https://`). |
 | `AI_TIMEOUT_SECONDS` | `20` | זמן המתנה מרבי בשניות לקריאה בודדת. |

@@ -20,8 +20,8 @@ class AIClientSettingsTests(unittest.TestCase):
         with patch.dict(os.environ, {"AI_API_KEY": "super-secret-key"}, clear=True):
             cfg = ai.load_ai_settings()
         self.assertEqual(cfg.provider, "gemini")
-        self.assertEqual(cfg.text_model, "gemini-2.5-flash")
-        self.assertEqual(cfg.vision_model, "gemini-2.5-flash")
+        self.assertEqual(cfg.text_model, "gemini-3.5-flash-lite")
+        self.assertEqual(cfg.vision_model, "gemini-3.5-flash-lite")
         self.assertEqual(cfg.api_key, "super-secret-key")
         self.assertNotIn("super-secret-key", repr(cfg))
         self.assertIn("***", repr(cfg))
@@ -105,7 +105,7 @@ class AIClientGeminiTests(unittest.TestCase):
             provider="gemini",
             api_key="secret-gemini-key",
             base_url="https://generativelanguage.googleapis.com/v1beta",
-            text_model="gemini-2.5-flash",
+            text_model="gemini-3.5-flash-lite",
             vision_model="gemini-2.5-pro",
             timeout=15.0,
         )
@@ -128,13 +128,13 @@ class AIClientGeminiTests(unittest.TestCase):
             settings=self.cfg,
         )
         self.assertEqual(res.text, "תשובה בעברית")
-        self.assertEqual(res.model, "gemini-2.5-flash")
+        self.assertEqual(res.model, "gemini-3.5-flash-lite")
         self.assertFalse(res.is_mock)
 
         request = self.opener.open.call_args.args[0]
         self.assertEqual(
             request.full_url,
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
         )
         self.assertNotIn("secret-gemini-key", request.full_url)
         self.assertEqual(request.get_header("X-goog-api-key"), "secret-gemini-key")
