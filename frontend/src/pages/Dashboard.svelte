@@ -7,11 +7,13 @@
   import { session } from '../lib/session.svelte.js';
   import { loadMoodle } from '../lib/moodleData.js';
   import { loadHiddenIds } from '../lib/moodleHidden.js';
+  import { applyOverrides } from '../lib/assignmentOverrides.js';
   import { assignmentStats } from '../lib/assignmentStats.js';
 
   const today = new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
 
   let snapshot = $state(loadMoodle(session.user.uid));
+  let overrides = $state({});
   let hiddenIds = $state(loadHiddenIds(session.user.uid));
   // Update the cards whenever Moodle data is imported or removed.
   onMount(() => {
@@ -20,7 +22,7 @@
     return () => window.removeEventListener('moodle-changed', refresh);
   });
 
-  let counts = $derived(assignmentStats(snapshot, new Date(), hiddenIds));
+  let counts = $derived(assignmentStats(applyOverrides(snapshot, overrides), new Date(), hiddenIds));
   const noImport = 'יופיע אחרי ייבוא מהמודל';
   let stats = $derived([
     { label: 'שיעורים היום', icon: 'calendar', tone: 'green', value: null, hint: 'יופיע אחרי הגדרת המערכת' },
@@ -45,7 +47,7 @@
   {/each}
 </section>
 
-<MoodleAssignments onHiddenChange={ids => { hiddenIds = ids; }} />
+<MoodleAssignments onHiddenChange={ids => { hiddenIds = ids; }} onOverridesChange={values => { overrides = values; }} />
 <section class="panels">
   <article class="card panel">
     <header><h2>המערכת להיום</h2><span class="soon">בקרוב</span></header>

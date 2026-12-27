@@ -2,9 +2,11 @@
 <script>
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import AssignmentEditor from './AssignmentEditor.svelte';
+  import { applyOverrides } from '../lib/assignmentOverrides.js';
   import AssignmentFilters from './AssignmentFilters.svelte';
   import { session } from '../lib/session.svelte.js';
-  import { loadMoodle, isSubmitted } from '../lib/moodleData.js';
+  import { loadMoodle, saveMoodle, isSubmitted } from '../lib/moodleData.js';
   import { apiGet, apiPost } from '../lib/api.js';
   import { loadHiddenIds, cacheHiddenIds, hasHiddenCache, splitByHidden } from '../lib/moodleHidden.js';
   import { assignmentStats } from '../lib/assignmentStats.js';
@@ -16,10 +18,67 @@
   import { lastUpdatedLabel, refreshTimes } from '../lib/moodleAutoRefresh.js';
   import { moodleSync, refreshMoodle } from '../lib/moodleSync.svelte.js';
 
-  let { filterable = false, onHiddenChange = () => {} } = $props();
+  let { filterable = false, onHiddenChange = () => {}, onOverridesChange = () => {} } = $props();
   const uid = session.user.uid;
   let now = $state(new Date());
   let snapshot = $state(loadMoodle(uid));
+
+  let overrides = $state({});
+  let overridesReady = $state(false);
+  let overridesBusy = $state(false);
+  let overridesError = $state('');
+  let editing = $state(null);
+  const OVERRIDES_URL = '/api/moodle/preferences/overrides';
+
+  async function refreshOverrides() {
+    if (overridesBusy) return;
+    overridesBusy = true;
+    overridesError = '';
+    try {
+      const result = await apiGet(OVERRIDES_URL);
+      if (!mounted || session.user?.uid !== uid) return;
+      overrides = result.overrides;
+      overridesReady = true;
+      onOverridesChange(overrides);
+    } catch {
+      if (mounted) overridesError = 'לא ניתן לטעון את העריכות האישיות. נסו שוב.';
+    } finally {
+      overridesBusy = false;
+    }
+  }
+
+  function savedOverride(id, fields) {
+    const next = { ...overrides };
+    if (Object.keys(fields).length) next[String(id)] = fields;
+    else delete next[String(id)];
+    overrides = next;
+    onOverridesChange(next);
+    editing = null;
+  }
+
+  async function resetOverride(assignment) {
+    if (overridesBusy) return;
+    overridesBusy = true;
+    overridesError = '';
+    try {
+      const result = await apiPost(`${OVERRIDES_URL}/${assignment.id}/reset`, { course_id: assignment.courseId });
+      if (!mounted || session.user?.uid !== uid) return;
+      const latest = loadMoodle(uid) ?? snapshot;
+      snapshot = { ...latest, assignments: latest.assignments.map(a => a.id === assignment.id ? result.assignment : a) };
+      savedOverride(assignment.id, {});
+      try { saveMoodle(uid, snapshot); }
+      catch { overridesError = 'העריכה אופסה, אך לא ניתן לשמור את נתוני המקור בדפדפן.'; }
+    } catch {
+      if (mounted) overridesError = 'האיפוס נכשל. העריכה נשמרה. ודאו שהחיבור ל־Moodle פעיל ונסו שוב.';
+    } finally {
+      overridesBusy = false;
+    }
+  }
+
+  function openEdit(assignment, event) {
+    event.currentTarget.closest('details').open = false;
+    editing = assignment;
+  }
 
   // The screen always opens on the most urgent assignments, so an old filter cannot hide one.
   // The last choice is kept until the tab closes or the student logs out, one click away.
@@ -78,6 +137,7 @@
       void refreshHidden();
     };
     void refreshHidden();
+    void refreshOverrides();
     const tick = () => { now = new Date(); }; // coming back to the tab on another day
     window.addEventListener('moodle-changed', refresh);
     window.addEventListener('focus', tick);
@@ -93,14 +153,15 @@
   let courses = $derived(snapshot?.courses ?? []);
   let courseNames = $derived(new Map(courses.map(course => [String(course.id), courseTitle(course)])));
   let context = $derived({ courses, isDone: isSubmitted, now });
-  let all = $derived(snapshot?.assignments ?? []);
+  let effectiveSnapshot = $derived(applyOverrides(snapshot, overrides));
+  let all = $derived(effectiveSnapshot?.assignments ?? []);
   let shown = $derived(splitByHidden(all, hiddenIds).visible);
   let matching = $derived(filterAssignments(all, view, context));
   let split = $derived(splitByHidden(matching, hiddenIds));
   let visible = $derived(split.visible);
   let hidden = $derived(assignmentSections(split.hidden, { ...defaultView, sort: 'due' }, context)[0].items);
   let sections = $derived(assignmentSections(visible, view, context).filter(s => filterable || s.key === 'urgent'));
-  let stats = $derived(assignmentStats(snapshot, now, hiddenIds));
+  let stats = $derived(assignmentStats(effectiveSnapshot, now, hiddenIds));
 
   // The time is kept outside Svelte, so read it again when a refresh ends and on every tick.
   let updated = $derived.by(() => {
@@ -127,9 +188,21 @@
   {@const label = submitted ? '' : dueLabel(a, now)}
   <article class="assignment-card">
     <div class="assignment-heading">
-      <p class="course-name">{courseNames.get(String(a.courseId)) || 'קורס Moodle'}</p>
+      <div class="card-top">
+        <p class="course-name">{courseNames.get(String(a.courseId)) || 'קורס Moodle'}</p>
+        <details class="assignment-menu" name="assignment-menu">
+          <summary aria-label={`אפשרויות עבור ${a.name}`} title="אפשרויות מטלה">⋯</summary>
+          <div class="menu-options">
+            <button type="button" disabled={!overridesReady || overridesBusy} onclick={event => openEdit(a, event)}>עריכה</button>
+            {#if overrides[String(a.id)]}
+              <button type="button" disabled={overridesBusy} onclick={event => { event.currentTarget.closest('details').open = false; resetOverride(a); }}>איפוס לגרסת Moodle</button>
+            {/if}
+          </div>
+        </details>
+      </div>
       <h3><a href={a.url} target="_blank" rel="noopener noreferrer">{a.name}</a></h3>
     </div>
+    {#if overrides[String(a.id)]}<span class="edited">נערכה אישית</span>{/if}
     <div class="assignment-details">
       {#if label}
         <span class="days {dueTone(a, now)}">{label}</span>
@@ -187,6 +260,15 @@
   </section>
 {/snippet}
 
+{#if editing}
+  <AssignmentEditor
+    assignment={editing}
+    original={snapshot.assignments.find(a => a.id === editing.id)}
+    onSaved={savedOverride}
+    onClose={() => { editing = null; }}
+  />
+{/if}
+
 <section class="card imported">
   <h2>{filterable ? 'מטלות והגשות' : 'הכי דחופות לשבוע הקרוב'}</h2>
   {#if snapshot}
@@ -195,7 +277,11 @@
     {/if}
     {#if updated}<p class="quiet">עודכן לאחרונה: {updated}</p>{/if}
     {#if hiddenError}<p role="alert">{hiddenError} <button type="button" class="retry" disabled={hiddenBusy} onclick={refreshHidden}>נסה שוב</button></p>{/if}
-    {#if !hiddenReady && hiddenBusy}
+    {#if overridesError}<p role="alert">{overridesError} <button type="button" class="retry" disabled={overridesBusy} onclick={refreshOverrides}>נסה שוב</button></p>{/if}
+    {#if overridesReady && overridesBusy}<p class="quiet" role="status">מעדכן עריכות אישיות…</p>{/if}
+    {#if !overridesReady}
+      <p role="status">{overridesBusy ? 'טוען עריכות אישיות…' : 'יש לטעון את העריכות האישיות כדי להציג את המטלות.'}</p>
+    {:else if !hiddenReady && hiddenBusy}
       <p role="status">טוען העדפות הסתרה...</p>
     {:else if !all.length}
       <p class="quiet">אין מטלות בקורסים שיובאו.</p>
@@ -247,6 +333,17 @@
     border: 1px solid var(--line);
     border-radius: 12px;
   }
+  .card-top { display: flex; align-items: start; gap: 6px; }
+  .card-top .course-name { flex: 1; }
+  .assignment-menu { position: relative; flex: none; }
+  .assignment-menu summary { display: grid; place-items: center; width: 28px; height: 24px; cursor: pointer; border-radius: 6px; font-size: 22px; line-height: 1; color: var(--muted); list-style: none; }
+  .assignment-menu summary::-webkit-details-marker { display: none; }
+  .assignment-menu summary:hover { background: var(--green-tint); }
+  .assignment-menu summary:focus-visible { outline: 3px solid #89b79d; }
+  .menu-options { position: absolute; inset-inline-end: 0; top: 28px; z-index: 5; min-width: 170px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: white; box-shadow: var(--shadow); }
+  .menu-options button { display: block; width: 100%; text-align: start; padding: 8px 10px; border-radius: 6px; font-size: 13px; }
+  .menu-options button:hover { background: var(--green-tint); }
+  .edited { align-self: start; padding: 2px 7px; border-radius: 6px; color: var(--green); background: var(--green-tint); font-size: 11px; }
   .assignment-heading { overflow-wrap: anywhere; }
   .course-name { color: var(--muted); font-size: 12px; line-height: 1.35; }
   .assignment-card h3 { margin-top: 3px; color: var(--ink); font-size: 15px; line-height: 1.4; }
