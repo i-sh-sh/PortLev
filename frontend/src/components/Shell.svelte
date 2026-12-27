@@ -14,7 +14,7 @@
   // Pages that aren't built yet are listed but disabled, so the menu already shows the plan.
   const nav = [
     { href: '#/dashboard', label: 'לוח הבקרה', icon: 'dashboard' },
-    { href: null, label: 'המערכת שלי', icon: 'calendar' },
+    { href: '#/schedule', label: 'המערכת שלי', icon: 'calendar' },
     { href: '#/assignments', label: 'מטלות והגשות', icon: 'tasks' },
     { href: null, label: 'העוזר האקדמי', icon: 'sparkles' },
   ];

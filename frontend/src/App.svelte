@@ -10,6 +10,7 @@
   import MoodleConnect from './pages/MoodleConnect.svelte';
   import MoodleWelcome from './pages/MoodleWelcome.svelte';
   import Dashboard from './pages/Dashboard.svelte';
+  import Schedule from './pages/Schedule.svelte';
   import MoodleAssignments from './components/MoodleAssignments.svelte';
 
   // Public screens: full-page, no sidebar.
@@ -24,6 +25,7 @@
   // Internal pages: inside the sidebar frame, and only for a logged-in user (#93).
   const internalPages = {
     '#/dashboard': { page: Dashboard, title: 'לוח הבקרה' },
+    '#/schedule': { page: Schedule, title: 'המערכת שלי' },
     '#/assignments': { page: MoodleAssignments, title: 'מטלות והגשות', props: { filterable: true } },
     '#/moodle': { page: MoodleConnect, title: 'חיבור ל-Moodle' },
   };
