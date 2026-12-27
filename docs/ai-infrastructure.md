@@ -50,6 +50,9 @@ except AIClientError as exc:
 ```
 
 ### ב. קריאת תמונה / PDF עם JSON מובנה (`#11` פענוח מערכת שעות)
+
+דוגמת הסכמה משתמשת בשמות ובסוגי השדות מתוך `docs/schedule-api.md` (AB#149), שהוא המפרט הקובע של מערכת השעות. זו טיוטת פענוח, ולא מסמך שמירה: `weekday` הוא מספר (0 = ראשון, 6 = שבת) לפני המרתו לתאריך הראשון של הסדרה. ערך שאינו מזוהה בוודאות יכול להיות `null`. שירות הייבוא אחראי לתיקוף הערכים, יצירת אזהרות והשלמת מבנה תשובת ה-API; אין לשמור ישירות את פלט המודל.
+
 ```python
 from app.ai_client import AIAttachment, generate_json
 
@@ -61,13 +64,14 @@ SCHEDULE_SCHEMA = {
             "items": {
                 "type": "OBJECT",
                 "properties": {
-                    "course": {"type": "STRING"},
-                    "day": {"type": "STRING"},
-                    "start": {"type": "STRING"},
-                    "end": {"type": "STRING"},
-                    "room": {"type": "STRING"},
+                    "course_name": {"type": "STRING", "nullable": True},
+                    "weekday": {"type": "INTEGER", "minimum": 0, "maximum": 6, "nullable": True},
+                    "start_time": {"type": "STRING", "nullable": True},
+                    "end_time": {"type": "STRING", "nullable": True},
+                    "room": {"type": "STRING", "nullable": True},
+                    "color": {"type": "STRING", "nullable": True},
                 },
-                "required": ["course", "day", "start", "end"],
+                "required": ["course_name", "weekday", "start_time", "end_time", "room", "color"],
             },
         }
     },
@@ -75,7 +79,8 @@ SCHEDULE_SCHEMA = {
 }
 
 res = generate_json(
-    "חלץ את כל השיעורים מהתמונה למבנה JSON לפי הסכמה.",
+    "חלץ את כל השיעורים מהתמונה לפי הסכמה. יום ראשון הוא 0 ושבת 6. "
+    "השעות בפורמט HH:mm. החזר null עבור מידע שאינו ידוע; אל תנחש.",
     SCHEDULE_SCHEMA,
     attachments=[AIAttachment(mime_type="image/png", data=image_bytes)],
 )
@@ -84,9 +89,12 @@ lessons = res.data["lessons"]
 
 סוגי הקבצים הנתמכים ב־`AIAttachment`: `image/png`, `image/jpeg`, `image/webp`, `application/pdf` (עד `10MB`).
 
+זו רשימת היכולות של שכבת ה-AI הכללית. נתיב הייבוא הציבורי של מערכת השעות לפי AB#149 מקבל PNG, JPEG ו-PDF בלבד, ובודק גם את חתימת הקובץ והתוכן לפני העברתו ל-`AIAttachment`. מגבלת גודל בנתיב הייבוא ניתנת להגדרה אך לא יכולה לחרוג מהמגבלה של שכבת ה-AI. תמיכת WebP בשכבת ה-AI אינה התחייבות לתמיכה בנתיב הייבוא. יעד חמש השניות של פענוח מערכת שעות הוא יעד נפרד למדידה, ולא מובטח על ידי ברירת המחדל של 20 שניות לשירות ה-AI.
+
 ### ג. עבודה במקביל עם `mock` ללא מפתח
 - הגדירו ב־`.env` את `AI_PROVIDER=mock` (אין צורך ב־`AI_API_KEY`).
 - בקריאות `generate_json(...)` המערכת מסנתזת אוטומטית JSON תקין לפי ה־`response_schema` שנשלח, או מחזירה `mock_response` מותאם בבדיקות יחידה.
+- פלט `mock` כללי מדמה את מבנה התשובה, אך אינו מבטיח שמות קורסים, שעות או תאריכים תקינים מבחינה עסקית; לבדיקות הייבוא יש להשתמש ב-`mock_response` מתאים ולבצע תיקוף בצד השרת.
 
 ### ד. נקודת הרחבה ל־`#13` (עמידות, גיבוי וניטור — עמית)
 כל הקריאות עוברות דרך `app.ai_client.generate(AIRequest, ...)` ומחזירות `AIResponse` או מעלות `AIClientError` עם דגל `retryable: bool`. רכיב `#13` יכול לעטוף את `generate` בשכבת fallback/retry, בידוד הקשר לפי `user.uid`, והגבלת קצב בלי לשנות את החתימה לשאר הצוות.
