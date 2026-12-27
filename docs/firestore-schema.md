@@ -39,3 +39,19 @@ TODO עד שישי בצהריים. לוח הבקרה (ישראל + עמית) מ�
 | שדה | סוג | הערות |
 | --- | --- | --- |
 | | | |
+
+
+## Personal assignment edits (AB#243, AB#244)
+
+`users/{uid}/moodleAssignmentOverrides/{assignmentId}` holds only personally edited
+fields: `name` (string) and/or `due` (Unix seconds, or null for no due date).
+The server selects `uid` from the verified Firebase identity. Imported Moodle data
+stays separate. Omitted fields continue to follow Moodle on each refresh.
+
+The authenticated API at `/api/moodle/preferences/overrides` lists the current
+user's edits. `POST /{assignmentId}` replaces that assignment's edit with the
+supplied fields. An empty object removes the edit. `POST /{assignmentId}/reset`
+accepts `course_id`, fetches the assignment again from Moodle using the saved token,
+and deletes the edit only after obtaining the source assignment successfully.
+If Moodle is unavailable or the assignment is missing, the saved edit remains.
+The reset response contains the fresh source assignment for the browser snapshot.
