@@ -8,6 +8,7 @@ PortLev מאחד במקום אחד את הקורסים והמטלות מ-Moodle,
 | [Azure Boards](https://dev.azure.com/ishteinb/PortLev/_boards) | Epics, Features, User Stories, Tasks |
 | [Wiki](https://dev.azure.com/ishteinb/PortLev/_wiki/wikis/PortLev.wiki) | ייזום, DoD, תפקידים, תוכנית ספרינט, UML, דיילי ומסקנות |
 | [Dashboards](https://dev.azure.com/ishteinb/PortLev/_dashboards) | Overview ו-Sprints |
+| [חוזה API — מערכת השעות](docs/schedule-api.md) | ספרינט 3, AB#149: ממשקי מערכת השעות וצורת השליפה לעוזר האקדמי |
 
 ## סטאק
 
