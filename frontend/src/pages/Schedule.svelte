@@ -1,13 +1,32 @@
 <!-- AB#103: weekly calendar layout. Lesson rendering and week navigation are separate tasks. -->
 <script>
-  import { getCurrentWeekday } from '../lib/scheduleDates.js';
+  import { getCurrentWeekday, getInitialScheduleHour, SCHEDULE_START_HOUR, SCHEDULE_END_HOUR } from '../lib/scheduleDates.js';
+
+  let { lessons = null, weekStart = '' } = $props();
 
   const days = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
-  const hours = Array.from({ length: 13 }, (_, index) => 8 + index);
+  const hours = Array.from({ length: SCHEDULE_END_HOUR - SCHEDULE_START_HOUR + 1 }, (_, index) => SCHEDULE_START_HOUR + index);
   const today = getCurrentWeekday();
+  let calendarScroll = $state();
+  let positionedWeek;
+  let positionedWithData = false;
+
+  $effect(() => {
+    const calendar = calendarScroll;
+    const week = weekStart;
+    const weekLessons = lessons;
+    if (!calendar || (positionedWeek === week && (positionedWithData || weekLessons === null))) return;
+
+    const initialHour = getInitialScheduleHour(weekLessons ?? []);
+    const firstRow = calendar.querySelector('tbody tr');
+    const initialRow = calendar.querySelector(`tbody tr[data-hour="${initialHour}"]`);
+    calendar.scrollTop = initialRow.getBoundingClientRect().top - firstRow.getBoundingClientRect().top;
+    positionedWeek = week;
+    positionedWithData = weekLessons !== null;
+  });
 
   function formatHour(hour) {
-    return `${String(hour).padStart(2, '0')}:00`;
+    return `${String(hour % 24).padStart(2, '0')}:00`;
   }
 </script>
 
@@ -18,8 +37,7 @@
   </header>
 
   <div class="card calendar">
-    <!-- Scroll only the calendar on narrow screens, not the entire page. -->
-    <div class="calendar-scroll" role="region" aria-label="לוח שבועי, ניתן לגלילה אופקית" tabindex="0">
+    <div class="calendar-scroll" bind:this={calendarScroll} role="region" aria-label="לוח שבועי, ניתן לגלילה אנכית ואופקית" tabindex="0">
       <table class="week-grid" aria-label="מערכת שעות שבועית">
         <thead>
           <tr>
@@ -34,7 +52,7 @@
         </thead>
         <tbody>
           {#each hours.slice(0, -1) as hour (hour)}
-            <tr>
+            <tr data-hour={hour}>
               <th scope="row" class="hour-label" dir="ltr">{formatHour(hour)}</th>
               {#each days as day, index (day)}
                 <td class:current-day={index === today}></td>
@@ -60,7 +78,11 @@
   .schedule-heading p { margin-top: 4px; color: var(--muted); font-size: 14px; }
 
   .calendar { overflow: hidden; min-width: 0; }
-  .calendar-scroll { overflow-x: auto; max-width: 100%; }
+  .calendar-scroll {
+    overflow: auto;
+    max-width: 100%;
+    max-height: clamp(320px, calc(100dvh - 225px), 650px);
+  }
   .calendar-scroll:focus-visible { outline: 3px solid #89b79d; outline-offset: -3px; }
 
   .week-grid {
@@ -68,12 +90,16 @@
     width: 100%;
     min-width: 760px;
     table-layout: fixed;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
     direction: rtl;
   }
   th, td { border-inline-end: 1px solid var(--line); }
   tr > :last-child { border-inline-end: 0; }
   thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     height: 58px;
     font-size: 14px;
     font-weight: 700;
