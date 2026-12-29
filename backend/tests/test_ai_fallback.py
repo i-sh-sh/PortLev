@@ -1,4 +1,5 @@
 """The assistant keeps answering when the AI is slow or down (AB#214)."""
+import http.client
 import io
 import logging
 import threading
@@ -48,13 +49,10 @@ def down(*args, **kwargs):
     raise ai_client.AIClientError(502, "תקלה", retryable=True)
 
 
-def must_not_run(*args, **kwargs):
-    raise AssertionError("the AI must not be called")
-
-
 @pytest.mark.parametrize("problem", [
     urllib.error.URLError("disconnected"),
     ConnectionResetError(),
+    http.client.IncompleteRead(b""),
     TimeoutError(),
     *(urllib.error.HTTPError("https://ai", code, "", {}, io.BytesIO()) for code in (429, 500, 503)),
 ])
@@ -85,6 +83,7 @@ def test_slow_reply_is_cut_off_and_ignored():
     result = recommend_assignments(context(), generate_fn=slow, llm_timeout=0.1)
     assert time.monotonic() - started < 1
     assert result.source == "fallback"
+    assert ai_fallback.breaker._failures == 1
 
     finish.set()
     assert finished.wait(5)
@@ -106,7 +105,8 @@ def test_time_limit_is_three_seconds_unless_configured(monkeypatch, value, expec
 def test_repeated_failures_pause_the_ai_and_it_comes_back(clock):
     for _ in range(ai_fallback.FAILURES_BEFORE_PAUSE):
         assert ai_fallback.ask_ai(down) is None
-    assert recommend_assignments(context(), generate_fn=must_not_run).source == "fallback"
+    for _ in range(ai_fallback.MAX_CONCURRENT_CALLS + 1):  # skipped calls do not use up the slots
+        assert recommend_assignments(context(), generate_fn=works).source == "fallback"
     assert ai_fallback.breaker._failures == ai_fallback.FAILURES_BEFORE_PAUSE
 
     # Still down after the pause: one test call, then another pause.
@@ -127,19 +127,35 @@ def test_only_one_request_tests_the_ai_after_a_pause(clock):
     assert [ai_fallback.breaker.allows_call() for _ in range(3)] == [True, False, False]
 
 
-def test_a_rejected_request_does_not_pause_the_ai():
+def test_an_error_that_is_not_an_outage_ends_the_pause(clock):
     def rejected(*args, **kwargs):
         raise ai_client.AIClientError(400, "בקשה לא תקינה")
 
-    for _ in range(ai_fallback.FAILURES_BEFORE_PAUSE + 1):
+    for _ in range(ai_fallback.FAILURES_BEFORE_PAUSE):
+        ai_fallback.ask_ai(down)
+    clock[0] += ai_fallback.PAUSE_SECONDS
+    for _ in range(ai_fallback.FAILURES_BEFORE_PAUSE):
         assert ai_fallback.ask_ai(rejected) is None
     assert ai_fallback.ask_ai(works) is REPLY
+
+
+def test_a_reply_that_trickles_in_is_stopped(monkeypatch):
+    class Trickle(io.BytesIO):
+        def read1(self, size):
+            time.sleep(0.02)
+            return super().read1(1)
+
+    monkeypatch.setattr(ai_client.urllib.request, "build_opener",
+                        lambda *args: type("Opener", (), {"open": lambda *a, **k: Trickle(b"." * 20)})())
+    with pytest.raises(ai_client.AIClientError) as error:
+        ai_client._send_request(None, timeout=0.1)
+    assert error.value.status_code == 504
 
 
 def test_invalid_settings_do_not_use_up_the_slots(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "unknown")
     for _ in range(ai_fallback.MAX_CONCURRENT_CALLS + 1):
-        assert ai_fallback.ask_ai(must_not_run) is None
+        assert ai_fallback.ask_ai(works) is None
     monkeypatch.setenv("AI_PROVIDER", "gemini")
     assert ai_fallback.ask_ai(works) is REPLY
 
@@ -148,7 +164,8 @@ def test_a_slow_call_keeps_its_slot_until_it_ends(monkeypatch):
     monkeypatch.setattr(ai_fallback, "_slots", threading.BoundedSemaphore(1))
     finish = threading.Event()
     assert ai_fallback.ask_ai(lambda settings: finish.wait(5), timeout=0.05) is None
-    assert ai_fallback.ask_ai(must_not_run) is None
+    assert ai_fallback.ask_ai(works) is None
+    assert ai_fallback.breaker._failures == 1  # being busy is not a failure
     finish.set()
     assert ai_fallback._slots.acquire(timeout=5)
 

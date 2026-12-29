@@ -26,8 +26,8 @@ _pool = ThreadPoolExecutor(MAX_CONCURRENT_CALLS, thread_name_prefix="ai")
 class CircuitBreaker:
     """After several failures in a row, skip the AI for a while, then let one request test it."""
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic):
-        self._clock = clock
+    def __init__(self):
+        self._clock = time.monotonic
         self._lock = threading.Lock()
         self.reset()
 
@@ -93,9 +93,11 @@ def ask_ai(
     try:
         reply = call.result(timeout=limit)
     except Exception as exc:
-        # Only temporary problems count; a rejected key or a bad request is not an outage.
+        # Only an outage counts; any other error means the AI did reply.
         if isinstance(exc, TimeoutError) or getattr(exc, "retryable", False):
             breaker.record_failure()
+        else:
+            breaker.reset()
         # Never log the question or the reply, only the kind of failure.
         log.warning("AI call failed, using the local answer: %s %s",
                     type(exc).__name__, getattr(exc, "status_code", ""))

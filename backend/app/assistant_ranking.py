@@ -357,7 +357,7 @@ def recommend_assignments(
             total_open=total_open,
         )
 
-    # A backup answer is not kept, so the AI is used again as soon as it is back.
+    # When the AI did not answer, nothing is kept, so it is used again as soon as it is back.
     if use_cache and ai_res is not None:
         _cache_put(cache_key, result)
     return result

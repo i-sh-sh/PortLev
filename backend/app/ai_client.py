@@ -6,17 +6,19 @@ and automated tests without an API key.
 
 API keys are read only from environment variables, sent only via HTTP header,
 never placed in URLs, never forwarded across redirects, and never exposed in
-exceptions or string representations. Full fallback, rate limiting, and
-monitoring are left to AB#13.
+exceptions or string representations. The fallback for a slow or failing
+provider is in ai_fallback.py (AB#214).
 """
 from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
+import http.client
 import json
 import os
 import re
 import ssl
+import time
 from typing import Any
 import urllib.error
 import urllib.request
@@ -288,7 +290,14 @@ def _send_request(request: urllib.request.Request, *, timeout: float) -> bytes:
     opener = urllib.request.build_opener(NoRedirect())
     try:
         with opener.open(request, timeout=timeout) as response:
-            return response.read(MAX_RESPONSE_BYTES + 1)
+            # The socket timeout limits each read, so a slow trickle needs a limit of its own.
+            deadline = time.monotonic() + timeout
+            body = b""
+            while len(body) <= MAX_RESPONSE_BYTES and (chunk := response.read1(65536)):
+                body += chunk
+                if time.monotonic() > deadline:
+                    raise TimeoutError
+            return body
     except urllib.error.HTTPError as exc:
         code = exc.code
         exc.close()
@@ -308,7 +317,7 @@ def _send_request(request: urllib.request.Request, *, timeout: float) -> bytes:
         if isinstance(exc.reason, ssl.SSLCertVerificationError):
             raise AIClientError(502, "לא ניתן לאמת את תעודת האבטחה של שירות ה־AI") from None
         raise AIClientError(502, "לא ניתן להתחבר לשירות ה־AI", retryable=True) from None
-    except OSError:
+    except (OSError, http.client.HTTPException):
         raise AIClientError(502, "התקשורת עם שירות ה־AI נכשלה", retryable=True) from None
 
 
