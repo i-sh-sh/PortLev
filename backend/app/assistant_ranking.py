@@ -1,0 +1,290 @@
+"""Deterministic assignment ranking and safe LLM explanation adapter (AB#176).
+
+The server is the single source of truth for assignment facts (ID, name, course,
+due date/time, urgency, and order). Gemini is asked ONLY for a short Hebrew
+summary and per-ID rationale, under a strict timeout (~1.0s) with immediate
+deterministic fallback so recommendations stay fast and hallucination-free.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+import json
+import math
+import os
+from typing import Any, Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from app import ai_client
+from app.assistant_context import (
+    AssistantContext,
+    AssistantRecommendResponse,
+    RecommendationItem,
+    SafeAssignment,
+    UrgencyLevel,
+    serialize_ranked_for_ai,
+)
+
+CRITICAL_HOURS = 48
+URGENT_DAYS = 7
+DEFAULT_LLM_TIMEOUT_SECONDS = 1.0
+MAX_REASON_CHARS = 240
+MAX_SUMMARY_CHARS = 400
+
+_URGENCY_TIER: dict[UrgencyLevel, int] = {
+    "critical": 0,
+    "urgent": 1,
+    "overdue": 2,
+    "upcoming": 3,
+    "no_due": 4,
+}
+
+LLM_EXPLANATION_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "summary": {"type": "STRING"},
+        "reasons": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {"type": "INTEGER"},
+                    "reason": {"type": "STRING"},
+                },
+                "required": ["id", "reason"],
+            },
+        },
+    },
+    "required": ["summary", "reasons"],
+}
+
+_SYSTEM_INSTRUCTION = (
+    "אתה עוזר אקדמי לסטודנטים במרכז האקדמי לב. "
+    "תקבל רשימה מאומתת ומדורגת של מטלות פתוחות. "
+    "החזר אך ורק JSON לפי הסכמה עם סיכום קצר בעברית ונימוק קצר לכל מזהה מטלה (id) קיים. "
+    "אל תשנה סדר, אל תמציא מזהים, קורסים או תאריכים שלא הופיעו בקלט."
+)
+
+
+def _israel_tz():
+    """Use Asia/Jerusalem when tzdata is available, otherwise UTC+2 fallback."""
+    try:
+        return ZoneInfo("Asia/Jerusalem")
+    except ZoneInfoNotFoundError:
+        return timezone(timedelta(hours=2))
+
+
+def _llm_timeout_seconds() -> float:
+    raw = os.getenv("ASSISTANT_LLM_TIMEOUT_SECONDS", str(DEFAULT_LLM_TIMEOUT_SECONDS)).strip()
+    try:
+        value = float(raw)
+        return value if value > 0 else DEFAULT_LLM_TIMEOUT_SECONDS
+    except ValueError:
+        return DEFAULT_LLM_TIMEOUT_SECONDS
+
+
+def classify_assignment(
+    assignment: SafeAssignment,
+    now: datetime,
+) -> tuple[UrgencyLevel, int | None, str]:
+    """Compute server-authoritative urgency, days remaining, and Hebrew due display."""
+    tz = _israel_tz()
+    now_il = now.astimezone(tz) if now.tzinfo else now.replace(tzinfo=tz)
+
+    if assignment.due is None:
+        return "no_due", None, "ללא מועד הגשה"
+
+    due_il = datetime.fromtimestamp(assignment.due, tz=tz)
+    due_display = due_il.strftime("%d.%m.%Y, %H:%M")
+    delta_seconds = (due_il - now_il).total_seconds()
+
+    if delta_seconds < 0:
+        days_overdue = -max(1, math.ceil(abs(delta_seconds) / 86400))
+        return "overdue", days_overdue, due_display
+
+    days_left = (due_il.date() - now_il.date()).days
+    if delta_seconds <= CRITICAL_HOURS * 3600:
+        return "critical", days_left, due_display
+    if days_left <= URGENT_DAYS:
+        return "urgent", days_left, due_display
+    return "upcoming", days_left, due_display
+
+
+def _fallback_reason(item: SafeAssignment, urgency: UrgencyLevel, days_left: int | None, due_display: str) -> str:
+    hours_note = f" (כ־{item.avg_hours:g} שעות השקעה ממוצעות)" if item.avg_hours is not None else ""
+    if urgency == "critical":
+        when = "היום" if days_left == 0 else ("מחר" if days_left == 1 else f"בעוד {days_left} ימים")
+        return f"דחוף מאוד — מועד ההגשה {when} ({due_display}){hours_note}."
+    if urgency == "urgent":
+        return f"להגשה השבוע ({due_display}) — כדאי לתכנן לה זמן בקרוב{hours_note}."
+    if urgency == "overdue":
+        return f"מועד ההגשה עבר ({due_display}) ועדיין לא זוהתה הגשה — מומלץ לבדוק אם ניתן להגיש{hours_note}."
+    if urgency == "upcoming":
+        return f"מועד ההגשה בהמשך ({due_display}){hours_note}."
+    return f"ללא מועד הגשה קבוע — כדאי לבדוק את הנחיות הקורס{hours_note}."
+
+
+def _fallback_summary(items: list[RecommendationItem], total_open: int) -> str:
+    top = items[0]
+    if total_open == 1:
+        return f"יש לך מטלה פתוחה אחת: {top.name} ({top.course})."
+    return (
+        f"מצאתי {total_open} מטלות פתוחות. "
+        f"מומלץ להתחיל מ־{top.name} ({top.course}) לפי סדר הדחיפות למטה."
+    )
+
+
+def rank_assignments(
+    assignments: tuple[SafeAssignment, ...] | list[SafeAssignment],
+    *,
+    now: datetime | None = None,
+    max_items: int = 5,
+) -> list[RecommendationItem]:
+    """Deterministically rank open assignments by urgency, due date, workload, and ID."""
+    reference_now = now or datetime.now(tz=_israel_tz())
+    enriched: list[tuple[tuple, SafeAssignment, UrgencyLevel, int | None, str]] = []
+
+    for item in assignments:
+        urgency, days_left, due_display = classify_assignment(item, reference_now)
+        tier = _URGENCY_TIER[urgency]
+        # Upcoming tiers: soonest due first. Overdue: most recently missed first.
+        if urgency == "overdue":
+            due_key = -(item.due or 0)
+        else:
+            due_key = item.due if item.due is not None else 10**18
+        hours_key = -(item.avg_hours if item.avg_hours is not None else -1.0)
+        sort_key = (tier, due_key, hours_key, item.id)
+        enriched.append((sort_key, item, urgency, days_left, due_display))
+
+    enriched.sort(key=lambda entry: entry[0])
+
+    ranked: list[RecommendationItem] = []
+    for idx, (_, item, urgency, days_left, due_display) in enumerate(enriched[:max_items], start=1):
+        ranked.append(
+            RecommendationItem(
+                rank=idx,
+                id=item.id,
+                name=item.name,
+                course=item.course,
+                due=item.due,
+                due_display=due_display,
+                urgency=urgency,
+                days_left=days_left,
+                status=item.status,
+                avg_hours=item.avg_hours,
+                reports_count=item.reports_count,
+                reason=_fallback_reason(item, urgency, days_left, due_display),
+            )
+        )
+    return ranked
+
+
+def _apply_verified_llm_explanations(
+    ranked: list[RecommendationItem],
+    payload: Any,
+) -> tuple[str | None, list[RecommendationItem], bool]:
+    """Merge only verified IDs from LLM output; never alter server facts or order."""
+    if not isinstance(payload, dict):
+        return None, ranked, False
+
+    raw_summary = payload.get("summary")
+    summary = raw_summary.strip()[:MAX_SUMMARY_CHARS] if isinstance(raw_summary, str) and raw_summary.strip() else None
+
+    valid_ids = {item.id for item in ranked}
+    reason_by_id: dict[int, str] = {}
+    raw_reasons = payload.get("reasons")
+    if isinstance(raw_reasons, list):
+        for entry in raw_reasons:
+            if not isinstance(entry, dict):
+                continue
+            item_id = entry.get("id")
+            reason = entry.get("reason")
+            # Reject hallucinated/unknown IDs and non-integer IDs (bool is subclass of int).
+            if type(item_id) is not int or item_id not in valid_ids:
+                continue
+            if isinstance(reason, str) and reason.strip():
+                reason_by_id[item_id] = reason.strip()[:MAX_REASON_CHARS]
+
+    if not reason_by_id and not summary:
+        return None, ranked, False
+
+    merged = [
+        item.model_copy(update={"reason": reason_by_id[item.id]}) if item.id in reason_by_id else item
+        for item in ranked
+    ]
+    return summary, merged, True
+
+
+def recommend_assignments(
+    context: AssistantContext,
+    *,
+    now: datetime | None = None,
+    max_items: int = 5,
+    generate_fn: Callable[..., ai_client.AIResponse] = ai_client.generate_json,
+    llm_timeout: float | None = None,
+) -> AssistantRecommendResponse:
+    """Rank verified assignments and enrich with bounded-latency Gemini rationales."""
+    total_open = len(context.assignments)
+    if total_open == 0:
+        if context.submitted_count > 0:
+            summary = "כל הכבוד! כל המטלות שלך כבר הוגשו ואין כרגע מטלות פתוחות."
+        else:
+            summary = "אין כרגע מטלות פתוחות להמלצה. לאחר ייבוא מ־Moodle אוכל לתעדף עבורך את המטלות."
+        return AssistantRecommendResponse(
+            summary=summary,
+            recommendations=[],
+            source="empty",
+            data_version=context.data_version,
+            total_open=0,
+        )
+
+    ranked = rank_assignments(context.assignments, now=now, max_items=max_items)
+    fallback_summary = _fallback_summary(ranked, total_open)
+
+    try:
+        base_settings = ai_client.load_ai_settings()
+        timeout_budget = llm_timeout if llm_timeout is not None else _llm_timeout_seconds()
+        bounded_settings = replace(base_settings, timeout=min(base_settings.timeout, timeout_budget))
+        prompt = (
+            f"שאלת הסטודנט: {context.question}\n"
+            f"מטלות מדורגות (JSON מאומת):\n"
+            f"{json.dumps(serialize_ranked_for_ai(ranked), ensure_ascii=False)}"
+        )
+        ai_res = generate_fn(
+            prompt,
+            LLM_EXPLANATION_SCHEMA,
+            system_instruction=_SYSTEM_INSTRUCTION,
+            temperature=0.2,
+            max_output_tokens=512,
+            settings=bounded_settings,
+        )
+        # In mock mode, synthesized schema returns id=1 / "mock", so only adopt valid verified items.
+        if ai_res.is_mock:
+            return AssistantRecommendResponse(
+                summary=fallback_summary,
+                recommendations=ranked,
+                source="fallback",
+                data_version=context.data_version,
+                total_open=total_open,
+            )
+        llm_summary, merged_items, applied = _apply_verified_llm_explanations(ranked, ai_res.data)
+        if applied:
+            return AssistantRecommendResponse(
+                summary=llm_summary or fallback_summary,
+                recommendations=merged_items,
+                source="ai",
+                data_version=context.data_version,
+                total_open=total_open,
+            )
+    except ai_client.AIClientError:
+        pass
+    except Exception:
+        pass
+
+    return AssistantRecommendResponse(
+        summary=fallback_summary,
+        recommendations=ranked,
+        source="fallback",
+        data_version=context.data_version,
+        total_open=total_open,
+    )
