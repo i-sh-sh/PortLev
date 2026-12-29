@@ -1,16 +1,17 @@
 """Manual weekly lessons backed by the shared schedule store."""
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from google.cloud import firestore
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
 
 from app.firebase import CurrentUser, get_db
-from app.schedule_models import LessonDefinition
+from app.schedule_models import LessonDefinition, OccurrenceException
 from app.schedule_store import ScheduleStore, StoredLesson
 from app.schedule_conflicts import definition_conflicts
 
@@ -31,6 +32,30 @@ class LessonInput(BaseModel):
 class CreateRequest(BaseModel):
     request_id: UUID
     lessons: list[LessonInput] = Field(min_length=1, max_length=1)
+
+
+class LessonChanges(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    course_name: StrictStr | None = Field(default=None, min_length=1, max_length=500)
+    start_time: StrictStr | None = None
+    end_time: StrictStr | None = None
+    room: StrictStr | None = Field(default=None, max_length=120)
+
+    @model_validator(mode='after')
+    def validate_changes(self):
+        if not self.model_fields_set:
+            raise ValueError('יש לשלוח לפחות שדה אחד לעריכה.')
+        if any(getattr(self, field) is None for field in self.model_fields_set - {'room'}):
+            raise ValueError('שם הקורס והשעות אינם יכולים להיות ריקים.')
+        return self
+
+
+def conflict_response(conflicts):
+    first = conflicts[0]
+    detail = f'השיעור חופף ל־{first.course_name} בתאריך {date.fromisoformat(first.date).strftime("%d.%m.%Y")} בשעות {first.start_time}–{first.end_time}.'
+    return JSONResponse({'code': 'schedule_conflict', 'detail': detail,
+                         'conflicts': [conflict.to_dict() for conflict in conflicts]},
+                        status_code=409, headers={'Cache-Control': 'no-store'})
 
 
 def selected_courses(profile):
@@ -60,6 +85,7 @@ def weekly_schedule(week_start: date, user: CurrentUser, response: Response):
         result = []
         for stored in snapshot.lessons:
             lesson = stored.lesson
+            series_values = {key: lesson.to_dict().get(key) for key in ('course_name', 'start_time', 'end_time', 'room')}
             first = date.fromisoformat(lesson.first_date)
             occurrence = week_start + timedelta(days=(first.weekday() + 1) % 7)
             if not lesson.first_date <= occurrence.isoformat() <= lesson.until_date:
@@ -71,7 +97,7 @@ def weekly_schedule(week_start: date, user: CurrentUser, response: Response):
                 if exception.is_cancelled:
                     continue
                 lesson = exception.apply_to(lesson)
-            result.append(dict(id=stored.id, date=occurrence.isoformat(), **lesson.to_dict()))
+            result.append(dict(id=stored.id, date=occurrence.isoformat(), series_values=series_values, **lesson.to_dict()))
         result.sort(key=lambda lesson: (lesson['date'], lesson['start_time']))
         return {'week_start': week_start.isoformat(), 'week_end': end.isoformat(),
                 'schedule_version': snapshot.schedule_version, 'lessons': result}
@@ -144,3 +170,66 @@ def create_lesson(request: CreateRequest, user: CurrentUser, response: Response)
         raise
     except Exception:
         raise HTTPException(503, 'לא ניתן לשמור את השיעור כרגע. נסו שוב.') from None
+
+
+@router.patch('/lessons/{lesson_id}', status_code=204)
+def edit_lesson(lesson_id: str, request: LessonChanges, user: CurrentUser,
+                scope: Literal['occurrence', 'series'],
+                occurrence_date: date | None = Query(default=None, alias='date')):
+    if (scope == 'occurrence') != (occurrence_date is not None):
+        raise HTTPException(422, 'לעריכת מופע יש לציין תאריך; לעריכת סדרה אין לשלוח תאריך.')
+    db = get_db()
+    store = ScheduleStore(db, user.uid)
+    changes = request.model_dump(exclude_unset=True)
+
+    @firestore.transactional
+    def save(transaction):
+        # Reading the shared version serializes edits with creation and other edits.
+        store.get_version(transaction=transaction)
+        existing = store.list_lessons(transaction=transaction)
+        stored = next((item for item in existing if item.id == lesson_id), None)
+        if stored is None:
+            raise HTTPException(404, 'השיעור לא נמצא במערכת שלך.')
+        base = stored.lesson
+        exceptions = store.list_exceptions(base.first_date, base.until_date, transaction=transaction)
+        own_exceptions = [item for item in exceptions if item.lesson_id == lesson_id]
+        current = next((item for item in own_exceptions if item.date == str(occurrence_date)), None)
+        try:
+            if scope == 'occurrence':
+                first = date.fromisoformat(base.first_date)
+                if not first <= occurrence_date <= date.fromisoformat(base.until_date) or (
+                    (occurrence_date - first).days % 7 if base.recurrence == 'weekly' else occurrence_date != first
+                ) or (current and current.is_cancelled):
+                    raise HTTPException(404, 'מופע השיעור לא נמצא במערכת שלך.')
+                effective = current.apply_to(base) if current else base
+                updated = replace(effective, **changes)
+                proposed = replace(updated, recurrence='once', first_date=str(occurrence_date), until_date=str(occurrence_date))
+                # The proposed occurrence already includes its previous overrides.
+                check_exceptions = [item for item in exceptions if item.lesson_id != lesson_id]
+            else:
+                updated = replace(base, **changes)
+                for exception in own_exceptions:
+                    exception.apply_to(updated)
+                proposed = updated
+                check_exceptions = exceptions
+        except ValueError as exc:
+            raise HTTPException(422, f'לא ניתן לשמור את השינוי: {exc}') from None
+        conflicts = definition_conflicts(StoredLesson(lesson_id, proposed), existing, check_exceptions)
+        if conflicts:
+            return conflict_response(conflicts)
+        if scope == 'occurrence' and base.recurrence == 'weekly':
+            merged = {**(current.changes if current else {}),
+                      **{key: updated.to_dict().get(key) for key in changes}}
+            exception = OccurrenceException(lesson_id, str(occurrence_date), merged)
+            transaction.set(store._exception_document(lesson_id, str(occurrence_date)), exception.to_dict())
+        else:
+            transaction.set(store.lessons.document(lesson_id), {**updated.to_dict(), 'is_deleted': False})
+        transaction.set(store.metadata, {'schedule_version': uuid4().hex}, merge=True)
+        return Response(status_code=204, headers={'Cache-Control': 'no-store'})
+
+    try:
+        return save(db.transaction())
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, 'לא ניתן לשמור את השינויים כרגע. נסו שוב.') from None

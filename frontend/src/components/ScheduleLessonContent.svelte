@@ -47,7 +47,7 @@
 <style>
   .fit-box { position: absolute; top: 5%; bottom: 5%; inset-inline: 6px; display: flex; align-items: center; min-width: 0; }
   .lesson-content { width: 100%; display: flex; flex-direction: column; gap: .18em; font-size: 13px; line-height: 1.18; overflow-wrap: anywhere; text-align: center; }
-  strong { font-weight: 750; }
+  strong { font-weight: 600; }
   .room { font-size: .85em; }
   .kind { font-size: .8em; align-self: center; border-radius: .3em; padding: .06em .45em; background: #ffffff88; font-weight: 600; }
 </style>
