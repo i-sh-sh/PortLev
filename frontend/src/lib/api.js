@@ -29,3 +29,11 @@ export async function apiDelete(path) {
     headers: await authHeaders(),
   });
 }
+
+export async function apiPatch(path, body) {
+  return sendRequest(`${API_URL}${path}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify(body),
+  });
+}

@@ -20,6 +20,7 @@
   let choosing = $state(false);
   let selectedDay = $state(null);
   let selectedHour = $state(12);
+  let editingLesson = $state(null);
   let active = false;
   let displayed = $derived(lessons ?? loaded ?? []);
   let firstHour = $derived(getInitialScheduleHour(displayed));
@@ -55,6 +56,7 @@
   }
   function added() {
     selectedDay = null;
+    editingLesson = null;
     void refresh();
   }
   const today = getCurrentWeekday();
@@ -96,6 +98,9 @@
   {#if selectedDay !== null}
     <LessonEditor day={selectedDay} dayName={days[selectedDay]} {courses} hour={selectedHour} onAdded={added} onClose={() => { selectedDay = null; }} />
   {/if}
+  {#if editingLesson}
+    <LessonEditor lesson={editingLesson} onAdded={added} onClose={() => { editingLesson = null; }} />
+  {/if}
   <div class="card calendar">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard users must be able to focus and scroll the calendar) -->
     <div class="calendar-scroll" bind:this={calendarScroll} role="region" aria-label="לוח שבועי, ניתן לגלילה אנכית ואופקית" tabindex="0">
@@ -123,9 +128,9 @@
                 <td class:current-day={index === today}>
                   {#each displayed.filter(l => lessonDay(l) === index && blockPosition(l).hour === hour) as lesson (lesson.id)}
                     {@const position = blockPosition(lesson)}
-                    <div class="lesson-block" style:top={`${position.top}px`} style:height={`${position.height}px`} style:background={/^#[0-9a-f]{6}$/i.test(lesson.color ?? '') ? lesson.color : '#E4EDF9'} title={`${courseTitle({ fullname: lesson.course_name })}${lesson.room ? ` · בניין: ${lesson.room}` : ''}`}>
+                    <button type="button" class="lesson-block" onclick={() => { editingLesson = lesson; }} aria-label={`עריכת ${courseTitle({ fullname: lesson.course_name })}, ${lesson.start_time}–${lesson.end_time}`} style:top={`${position.top}px`} style:height={`${position.height}px`} style:background={/^#[0-9a-f]{6}$/i.test(lesson.color ?? '') ? lesson.color : '#E4EDF9'} title={`לחצו לעריכה · ${courseTitle({ fullname: lesson.course_name })}${lesson.room ? ` · בניין: ${lesson.room}` : ''}`}>
                       <ScheduleLessonContent name={courseTitle({ fullname: lesson.course_name })} room={lesson.room} kind={lesson.lesson_type} />
-                    </div>
+                    </button>
                   {/each}
                   {#if choosing && index < 6}<button class="day-target" aria-label={`בחירת יום ${day}, שעה ${formatHour(hour)}`} onclick={() => choose(index, hour)}></button>{/if}
                 </td>
@@ -161,6 +166,9 @@
   .day-target { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; background: #203b3026; transition: background .15s; }
   .day-target:hover { background: #204d3e44; box-shadow: inset 0 0 0 2px #204d3e66; }
   .lesson-block { position: absolute; inset-inline: 4px; z-index: 2; border-radius: 8px; border-inline-start: 3px solid #204d3e33; overflow: hidden; color: var(--ink); box-shadow: 0 2px 4px #203b300a; }
+  .lesson-block { width: calc(100% - 8px); padding: 0; text-align: start; cursor: pointer; }
+  .lesson-block:hover { filter: brightness(.97); box-shadow: 0 3px 9px #203b3022; }
+  .lesson-block:focus-visible { outline: 3px solid var(--green); outline-offset: -3px; }
   .calendar { overflow: hidden; min-width: 0; }
   .calendar-scroll {
     overflow: auto;
