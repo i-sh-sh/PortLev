@@ -1,7 +1,7 @@
 """AB#151: the weekly API and assistant consume the same authenticated schedule."""
 
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import Mock
 
 import pytest
@@ -98,6 +98,23 @@ def test_edit_and_delete_are_visible_to_all_readers_without_stale_versions(perso
     assert comparable(after_delete['lessons']) == comparable(weekly().json()['lessons'])
 
 
+def test_study_recommendation_uses_shared_occurrences_and_refreshes_after_an_edit(personal_schedule, monkeypatch):
+    monkeypatch.setattr('app.assistant_study._israel_now', lambda now=None: datetime(2026, 12, 29, 8))
+    before = ask(question='מתי כדאי לי ללמוד היום?').json()
+    # l4 is cancelled: its original 16:00 lesson must not split the free window.
+    assert before['intent'] == 'study'
+    assert before['study']['start_time'] == '14:15'
+    assert before['study']['end_time'] == '22:30'
+    assert before['schedule_version'] == get_user_schedule('alice', START, END).schedule_version
+    response = client.patch('/api/schedule/lessons/l1', params={'scope': 'series'},
+                            json={'end_time': '15:00'}, headers=HEADERS)
+    assert response.status_code == 204
+    after = ask(question='מתי כדאי לי ללמוד היום?').json()
+    assert after['study']['start_time'] == '15:15'
+    assert after['schedule_version'] != before['schedule_version']
+    assert after['schedule_version'] == weekly().json()['schedule_version']
+
+
 @pytest.mark.parametrize('failure_at', ['client', 'snapshot', 'invalid_override'])
 def test_read_failures_return_503_instead_of_an_empty_schedule(personal_schedule, monkeypatch, failure_at):
     if failure_at == 'client':
@@ -109,7 +126,7 @@ def test_read_failures_return_503_instead_of_an_empty_schedule(personal_schedule
     else:
         key = ('users', 'alice', 'scheduleExceptions', 'l1:2026-12-29')
         personal_schedule.records[key]['changes'] = {'start_time': '23:00'}
-    for response in (weekly(), ask()):
+    for response in (weekly(), ask(), ask(question='מתי כדאי לי ללמוד השבוע?')):
         assert response.status_code == 503
         assert 'private' not in response.text
         assert 'lessons' not in response.json()

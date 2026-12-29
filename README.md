@@ -109,6 +109,7 @@ PortLev/
 │   │   ├── schedule_conflicts.py    # מנוע זיהוי חפיפות שיעורים
 │   │   ├── schedule_cleanup.py      # ניקוי שיעורים שנמחקו
 │   │   ├── study_windows.py         # חישוב חלונות לימוד פנויים בין שיעורים
+│   │   ├── assistant_study.py       # המלצת זמן לימוד למטלה הדחופה (AB#191)
 │   │   ├── ai_client.py             # לקוח AI משותף (Gemini 3.5 Flash Lite + mock)
 │   │   ├── assistant_context.py     # חוזה DTO ובניית הקשר מבודד ללא סודות
 │   │   ├── assistant_ranking.py     # דירוג דטרמיניסטי, חסימת הזיות, cache ו-timeout

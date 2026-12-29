@@ -1,4 +1,4 @@
-"""Academic Assistant API routes (Epic #1, US #5 & US #10 - AB#175, AB#176, AB#198)."""
+"""Academic Assistant API routes (Epic #1, US #5 & US #10 - AB#175, AB#176, AB#191, AB#198)."""
 from fastapi import APIRouter, HTTPException, Response
 
 from app.assistant_context import (
@@ -12,6 +12,7 @@ from app.assistant_schedule import (
     answer_schedule_question,
     detect_schedule_query,
 )
+from app.assistant_study import detect_study_query, recommend_study_time
 from app.firebase import CurrentUser
 from app.schedule_service import get_user_schedule
 
@@ -24,8 +25,20 @@ def recommend(
     user: CurrentUser,
     response: Response,
 ) -> AssistantRecommendResponse:
-    """Route schedule questions through the shared read service, or prioritize assignments."""
+    """Answer study-time and schedule questions through the shared read service, or prioritize assignments."""
     response.headers["Cache-Control"] = "no-store"
+
+    # Checked first: "free time between lessons" also contains the word "lessons".
+    study_query = detect_study_query(body.question)
+    if study_query is not None:
+        context = build_assignment_context(user_uid=user.uid, request=body)
+        try:
+            return recommend_study_time(
+                study_query, context,
+                read_schedule=lambda start, end: get_user_schedule(user.uid, start, end),
+            )
+        except ScheduleQueryError as exc:
+            raise HTTPException(503, str(exc), headers={"Cache-Control": "no-store"}) from None
 
     schedule_query = detect_schedule_query(body.question)
     if schedule_query is not None:
