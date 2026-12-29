@@ -82,12 +82,20 @@ docker compose exec -T frontend sh -c "node --test tests/*.test.js"
 # בדיקת בניית Production ל-Frontend (Vite)
 docker compose exec -T frontend npm run build
 
+# בדיקות מערכת ואינטגרציה מקצה לקצה — 10 קבצי Playwright (שלב ה', TC01–TC10)
+docker compose --profile e2e run --rm --build e2e
+
+# הרצת בדיקת E2E בודדת (לדוגמה TC06)
+docker compose --profile e2e run --rm e2e node run_all_tests.mjs tests/tc06_schedule_crud.spec.js
+
 # בדיקת עומס של 1,000 משתמשים מקבילים לעוזר האקדמי (במצב mock, יעד p95 <= 1.5s)
 docker compose exec -T backend python scripts/load_test_assistant.py
 
 # בדיקת עשן ל-AI (טקסט + תמונה, ב-mock או מול Gemini לפי .env)
 docker compose exec -T backend python scripts/verify_ai_live.py
 ```
+
+> **הערה על בדיקות E2E (`e2e/`):** שירות ה־`e2e` ב־`docker-compose.yml` מבוסס על `mcr.microsoft.com/playwright`, מתחבר למערכת החיה (`frontend` + `backend` + Firebase), מריץ את כל 10 קבצי הבדיקה דרך תכנית ההרצה `e2e/run_all_tests.mjs`, ומנקה אוטומטית את כל חשבונות הבדיקה החד-פעמיים מ־Firebase Auth ומ־Firestore בסיום הריצה. דוחות ההרצה נשמרים תחת `e2e/test-results/` ו־`e2e/playwright-report/`.
 
 ---
 
@@ -123,6 +131,11 @@ PortLev/
 │   │   ├── lib/                     # api, firebase, session, moodle*, assignment*, schedule*, assistant*
 │   │   └── pages/                   # Login, Register, MoodleWelcome, MoodleConnect, Dashboard, Schedule, Assistant
 │   └── tests/                       # בדיקות יחידה ב-node --test
+├── e2e/
+│   ├── Dockerfile                   # סביבת הרצת Playwright ב-Docker Compose (profile: e2e)
+│   ├── run_all_tests.mjs            # תכנית הרצה ראשית המריצה את כל 10 הבדיקות ומפיקה דוח
+│   ├── helpers/                     # firebaseAdmin.js (זריעה וניקוי), testData.js
+│   └── tests/                       # 10 קבצי בדיקות מערכת ואינטגרציה (tc01..tc10, AB#274–AB#283)
 ├── docs/                            # חוזי API, סכמת Firestore ותיעוד תשתיות
 ├── firestore.rules                  # חסימת גישת לקוח ישירה ל-Firestore
 ├── CHANGELOG.md                     # יומן גרסאות לפי Semantic Versioning

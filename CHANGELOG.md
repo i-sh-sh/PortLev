@@ -7,6 +7,8 @@
 
 ## [לא שוחרר]
 
+- **שלב ה' — חבילת בדיקות מערכת ואינטגרציה E2E ב־Playwright (`AB#274–#283`):** 10 קבצי בדיקה עצמאיים (`e2e/tests/tc01..tc10`), תכנית הרצה מאוחדת (`e2e/run_all_tests.mjs`), אינטגרציית Docker Compose (`docker compose --profile e2e run --rm --build e2e`) וניקוי אוטומטי של משתמשי בדיקה מ־Firebase Auth ומ־Firestore.
+- **תיקון באגים שנמצאו בבדיקות אינטגרציה (`Fixes AB#284`, `Fixes AB#285`):** סנכרון עריכות אישיות של מטלות (`/api/moodle/preferences/overrides`) ומטלות מוסתרות מהשרת (`/api/moodle/preferences/hidden`) במסך העוזר האקדמי (`frontend/src/pages/Assistant.svelte`) לפני שליחת המלצות.
 - חיבור לוח הבקרה (`Dashboard.svelte`) לשליפת שיעורי היום מ־`GET /api/schedule` וקיצור למסך העוזר האקדמי (ענף `feature/dashboard-live-schedule-assistant`).
 - **המלצת זמן לימוד בעוזר האקדמי (AB#191):** השאלה "מתי כדאי לי ללמוד השבוע?" מחזירה את הזמן הפנוי הארוך ביותר לפי מערכת השעות האישית, יחד עם המטלה הדחופה ביותר, ומחלקת אותו למפגשים של עד 3 שעות. כשאין מטלות או אין זמן פנוי מוצגת הודעה מפורשת. נוספו בדיקות שרת ואתר.
 

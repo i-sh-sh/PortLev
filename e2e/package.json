@@ -1,0 +1,14 @@
+{
+  "name": "portlev-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "node run_all_tests.mjs",
+    "test:playwright": "playwright test"
+  },
+  "dependencies": {
+    "@playwright/test": "1.52.0",
+    "firebase-admin": "^13.4.0"
+  }
+}

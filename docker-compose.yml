@@ -26,3 +26,26 @@ services:
       - /app/node_modules
     depends_on:
       - backend
+
+  e2e:
+    build:
+      context: ./e2e
+    container_name: portlev-e2e
+    profiles: ["e2e"]
+    env_file:
+      - .env
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/firebase-service-account.json
+      E2E_FRONTEND_HOST: frontend
+      E2E_FRONTEND_PORT: "5173"
+      E2E_BACKEND_HOST: backend
+      E2E_BACKEND_PORT: "8000"
+    volumes:
+      - ./e2e/tests:/e2e/tests:ro
+      - ./e2e/helpers:/e2e/helpers:ro
+      - ./e2e/test-results:/e2e/test-results
+      - ./e2e/playwright-report:/e2e/playwright-report
+      - ./secrets:/secrets:ro
+    depends_on:
+      - backend
+      - frontend
