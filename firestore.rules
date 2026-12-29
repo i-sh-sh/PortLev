@@ -1,0 +1,15 @@
+rules_version = '2';
+
+// PortLev Firestore Security Rules
+// All database reads and writes go strictly through the FastAPI backend using
+// the Firebase Admin SDK (which verifies each caller's Firebase ID token and
+// enforces per-user document isolation). Direct browser/client access to
+// Firestore is therefore denied completely to protect stored credentials,
+// user profiles, hidden preferences, and personal schedules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

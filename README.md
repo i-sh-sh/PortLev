@@ -1,129 +1,145 @@
 # PortLev – פורטל אקדמי חכם לסטודנטים
 
-PortLev מאחד במקום אחד את הקורסים והמטלות מ-Moodle, את מערכת השעות, שיתוף מטלות קהילתי ועוזר אקדמי מבוסס AI.
-פרויקט גמר בקורס הנדסת תוכנה, תשפ"ז.
+**PortLev** מרכז במקום אחד עבור סטודנטים במרכז האקדמי לב את הקורסים והמטלות מ־Moodle (קריאה בלבד), מערכת שעות שבועית אינטראקטיבית עם בדיקת חפיפות, ועוזר אקדמי חכם מבוסס AI לתעדוף מטלות ומענה על סדר היום.  
+פרויקט גמר בקורס הנדסת תוכנה, תשפ"ז (בהנחיית דן סיזל).
 
 | קישור | מה יש שם |
 | --- | --- |
-| [Azure Boards](https://dev.azure.com/ishteinb/PortLev/_boards) | Epics, Features, User Stories, Tasks |
-| [Wiki](https://dev.azure.com/ishteinb/PortLev/_wiki/wikis/PortLev.wiki) | ייזום, DoD, תפקידים, תוכנית ספרינט, UML, דיילי ומסקנות |
-| [Dashboards](https://dev.azure.com/ishteinb/PortLev/_dashboards) | Overview ו-Sprints |
-| [חוזה API — מערכת השעות](docs/schedule-api.md) | ספרינט 3, AB#149: ממשקי מערכת השעות וצורת השליפה לעוזר האקדמי |
+| [Azure Boards](https://dev.azure.com/ishteinb/PortLev/_boards) | Epics, Features, User Stories, Tasks (ספרינטים 1–3) |
+| [Wiki](https://dev.azure.com/ishteinb/PortLev/_wiki/wikis/PortLev.wiki) | דף הבית, ייזום, אפיון ותרחישים, DoD, תפקידים, Planning, UML, Daily, Review ומסקנות |
+| [Dashboards](https://dev.azure.com/ishteinb/PortLev/_dashboards) | Overview ו־Sprints (כולל Burndown וגרפים לפי ספרינט) |
+| [חוזי מערכת (`docs/`)](docs/) | [firestore-schema.md](docs/firestore-schema.md) · [schedule-api.md](docs/schedule-api.md) · [ai-infrastructure.md](docs/ai-infrastructure.md) · [assistant-api.md](docs/assistant-api.md) |
 
-## סטאק
+---
+
+## יכולות מרכזיות במערכת
+
+1. **הזדהות וניהול משתמשים (`#92–#95`):** הרשמה עם אימות שדות ומניעת כפילויות, כניסה עם Firebase Auth, חסימת דפים פנימיים בשרת ובלקוח, והתנתקות מאובטחת המבטלת את כלל הטוקנים בשרת (מותאם למחשבי קמפוס משותפים).
+2. **סנכרון Moodle מאובטח (`#65`, `#66`, `#69`, `#71`, `#72`, `#74`, `#75`, `#144`, `#230`):** אימות טוקן בצד השרת בלבד, זיהוי אוטומטי של קורסי הסמסטר הפעיל, ייבוא מטלות וסטטוס הגשה, רענון ידני ואוטומטי, הסתרת מטלות אישית וניתוק חשבון.
+3. **לוח בקרה ומטלות (`#30–#32`, `#34–#36`, `#40`):** מוני מטלות בזמן אמת (פתוחות, דחופות, הוגשו), הדגשת דחיפות, חיפוש, סינון ומיון מתקדמים, ועריכה אישית של פרטי מטלה עם איפוס למודל.
+4. **מערכת שעות שבועית אינטראקטיבית (`#79`, `#80`, `#82–#89`):** לוח שבועי בשעון ישראל (`Asia/Jerusalem`), ציר שעות דינמי, הוספה/עריכה/מחיקה של שיעורים, חריגים למופעים ובדיקת חפיפות אטומית ב־Firestore (`409 Conflict`).
+5. **העוזר האקדמי החכם (`#273`, `#5`, `#7`, `#10`, `#190`):** תשתית AI משותפת בשרת (`Google Gemini 3.5 Flash Lite` + מצב `mock`), תעדוף מטלות דטרמיניסטי ללא הזיות (השרת הוא מקור האמת לעובדות ולתאריכים), מענה ממוקד לשאלות שיעורים וסדר יום, שאלות מהירות, ואיפוס שיחה עם `AbortController`.
+
+---
+
+## סטאק טכנולוגי
 
 | שכבה | טכנולוגיה |
 | --- | --- |
-| Frontend | Svelte 5 + Vite, בעברית ו-RTL |
-| Backend | Python 3.12 + FastAPI |
-| מסד נתונים והזדהות | Firebase: Firestore + Firebase Auth |
+| Frontend | Svelte 5 + Vite, בעברית מלאה (RTL) ורספונסיבי למובייל |
+| Backend | Python 3.12 + FastAPI (`uvicorn`) |
+| מסד נתונים והזדהות | Firebase: Cloud Firestore + Firebase Authentication (Admin SDK בשרת בלבד) |
+| AI | Google Gemini REST API (`gemini-3.5-flash-lite`) + מצב `mock` לפיתוח ובדיקות |
+| אינטגרציה חיצונית | Moodle Web Services API (`moodle.jct.ac.il`, קריאה בלבד) |
 | הרצה | Docker Compose: מיכל `frontend` ומיכל `backend` |
-| מערכות חיצוניות | Moodle API (קריאה בלבד), LLM (ספרינט 3) |
 
-## הרצה
+---
 
-דרישות: Docker Desktop, Git, ועורך כמו VS Code.
+## הוראות הרצה (Docker Compose)
+
+**דרישות מקדימות:** Docker Desktop, Git.
 
 ```bash
 git clone https://github.com/i-sh-sh/PortLev.git
 cd PortLev
-cp .env.example .env             # ממלאים את הערכים שעמית שולח בפרטי
-mkdir secrets                    # שמים כאן את firebase-service-account.json
-docker compose up --build
+cp .env.example .env
+mkdir secrets
 ```
 
-- Frontend: http://localhost:5173. נפתח מסך הכניסה. אחרי התחברות, בתחתית סרגל הצד מופיע "שרת: מחובר" כשהכל עובד.
-- Backend: http://localhost:8000/api/health, ותיעוד ה-API ב-http://localhost:8000/docs
-- בדיקות backend: `docker compose exec backend pytest`
+1. **מילוי `.env` (לעולם לא נכנס ל־Git):**
+   - מלאו את ערכי Firebase (`FIREBASE_PROJECT_ID`, `VITE_FIREBASE_*`).
+   - הגדירו את שירות ה־AI:
+     - לעבודה מיידית ללא מפתח: השאירו `AI_PROVIDER=mock`.
+     - לעבודה מול Gemini חי: הגדירו `AI_PROVIDER=gemini` ו־`AI_API_KEY=<מפתח מ-Google AI Studio>`.
+2. **קובץ מפתח שרת Firebase:** הניחו את `firebase-service-account.json` תחת `secrets/firebase-service-account.json`.
+3. **הפעלת המערכת:**
 
-### משתמש בדיקה
+```bash
+docker compose up -d --build
+```
 
-עד שההרשמה (#92) מוכנה, אפשר להתחבר עם משתמש הבדיקה שקיים ב-Firebase Auth:
+- **האפליקציה (Frontend):** http://localhost:5173 (התחברות או הרשמה לחשבון חדש דרך `#/register`).
+- **תיעוד API אינטראקטיבי (Swagger):** http://localhost:8000/docs
+- **בדיקת תקינות שרת:** http://localhost:8000/api/health
+- **עצירה:** `docker compose down`
 
-| שדה | ערך |
-| --- | --- |
-| דוא"ל | `test-login@portlev.test` |
-| סיסמה | `onqMhks6Co0jTDho` |
-| uid | `byfyRHrU0oWZu9IMADHWD8Ck8Xl2` |
-| שם תצוגה | משתמש בדיקה |
+### אבטחת מסד הנתונים (`firestore.rules`)
+כל הגישה ל־Cloud Firestore ב־PortLev מתבצעת אך ורק מהשרת (`backend`) באמצעות Firebase Admin SDK לאחר אימות `Firebase ID Token`. הקובץ [firestore.rules](firestore.rules) חוסם כל קריאה וכתיבה ישירה מהדפדפן — יש לפרוס אותו ב־Firebase Console תחת **Firestore Database → Rules**.
 
-- המשתמש מיועד לבדיקות בלבד. אין לו פרופיל ב-Firestore (`hasProfile: false`) ואין לו נתונים אישיים.
-- **הריפו ציבורי**, ולכן כל מי שרואה את הקובץ הזה יכול להתחבר עם המשתמש הזה. לא שומרים תחתיו מידע אמיתי, ומוחקים אותו לפני שהמערכת עולה לאוויר.
+---
 
-## מבנה הפרויקט ובעלות
+## הרצת בדיקות אוטומטיות
 
-כל אחד כותב בקבצים של התחום שלו. הקבצים המשותפים (`main.py`, `App.svelte`, `api.js`) משתנים רק בתיאום.
+מתוך שורש הפרויקט (כאשר `docker compose up -d` רץ):
+
+```bash
+# בדיקות יחידה ואינטגרציה ב-Backend (pytest)
+docker compose exec -T backend pytest -q
+
+# בדיקות יחידה ב-Frontend (Node test runner)
+docker compose exec -T frontend sh -c "node --test tests/*.test.js"
+
+# בדיקת בניית Production ל-Frontend (Vite)
+docker compose exec -T frontend npm run build
+
+# בדיקת עומס של 1,000 משתמשים מקבילים לעוזר האקדמי (במצב mock, יעד p95 <= 1.5s)
+docker compose exec -T backend python scripts/load_test_assistant.py
+
+# בדיקת עשן ל-AI (טקסט + תמונה, ב-mock או מול Gemini לפי .env)
+docker compose exec -T backend python scripts/verify_ai_live.py
+```
+
+---
+
+## מבנה הפרויקט
 
 ```text
 PortLev/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py            # משותף: יצירת האפליקציה וחיבור ה-routers
-│   │   ├── config.py          # משותף: משתני סביבה
-│   │   ├── firebase.py        # עמית
-│   │   └── routers/
-│   │       ├── auth.py        # ישראל (הרשמה) + עמית (כניסה/התנתקות)
-│   │       ├── moodle.py      # אוראל + יהונתן
-│   │       └── dashboard.py   # ישראל + עמית
-│   └── tests/                 # בדיקות pytest, כל אחד לתחום שלו
+│   │   ├── main.py                  # נקודת כניסה וחיבור routers מוגני התחברות
+│   │   ├── config.py                # קריאת משתני סביבה (.env)
+│   │   ├── firebase.py              # אימות Firebase ID Token וחיבור Firestore
+│   │   ├── moodle_client.py         # לקוח Moodle API (ללא חשיפת טוקן)
+│   │   ├── moodle_import.py         # ייבוא קורסים, מטלות וסטטוס הגשה
+│   │   ├── moodle_token_store.py    # שמירה/מחיקה של חיבור Moodle למשתמש
+│   │   ├── schedule_models.py       # מודלים ואימותים למערכת השעות
+│   │   ├── schedule_store.py        # אחסון סדרות וחריגים ב-Firestore
+│   │   ├── schedule_conflicts.py    # מנוע זיהוי חפיפות שיעורים
+│   │   ├── schedule_cleanup.py      # ניקוי שיעורים שנמחקו
+│   │   ├── study_windows.py         # חישוב חלונות לימוד פנויים בין שיעורים
+│   │   ├── ai_client.py             # לקוח AI משותף (Gemini 3.5 Flash Lite + mock)
+│   │   ├── assistant_context.py     # חוזה DTO ובניית הקשר מבודד ללא סודות
+│   │   ├── assistant_ranking.py     # דירוג דטרמיניסטי, חסימת הזיות, cache ו-timeout
+│   │   ├── assistant_schedule.py    # ניתוב שאלות שיעורים וסדר יום בשעון ישראל
+│   │   └── routers/                 # auth, moodle, moodle_preferences, moodle_overrides, schedule, assistant, dashboard
+│   ├── scripts/                     # verify_ai_live.py, load_test_assistant.py
+│   └── tests/                       # חבילת בדיקות pytest
 ├── frontend/
-│   └── src/
-│       ├── App.svelte         # משותף: ניתוב והפניה למסך הכניסה
-│       ├── components/        # משותף: מסגרת הכניסה/הרשמה, סרגל הצד, אייקונים
-│       ├── lib/api.js         # משותף: קריאות ל-backend (עם טוקן ההתחברות)
-│       ├── lib/firebase.js    # עמית
-│       ├── lib/session.svelte.js  # עמית: מי מחובר, כניסה והתנתקות
-│       └── pages/
-│           ├── Register.svelte       # ישראל
-│           ├── Login.svelte          # עמית
-│           ├── MoodleConnect.svelte  # אוראל + יהונתן
-│           └── Dashboard.svelte      # ישראל + עמית
-├── docs/firestore-schema.md   # החוזה של מבנה הנתונים
-├── CONTRIBUTING.md            # כללי עבודה: ענפים, AB#, PR
+│   ├── src/
+│   │   ├── App.svelte               # ניתוב hash וחסימת דפים פנימיים
+│   │   ├── components/              # Shell, MoodleAssignments, AssignmentEditor, LessonEditor, Icon
+│   │   ├── lib/                     # api, firebase, session, moodle*, assignment*, schedule*, assistant*
+│   │   └── pages/                   # Login, Register, MoodleWelcome, MoodleConnect, Dashboard, Schedule, Assistant
+│   └── tests/                       # בדיקות יחידה ב-node --test
+├── docs/                            # חוזי API, סכמת Firestore ותיעוד תשתיות
+├── firestore.rules                  # חסימת גישת לקוח ישירה ל-Firestore
+├── CHANGELOG.md                     # יומן גרסאות לפי Semantic Versioning
+├── CONTRIBUTING.md                  # כללי עבודה: ענפים, AB#, PR
 └── docker-compose.yml
 ```
 
-## צוות ותפקידים (Sprint 1)
+---
 
-| חבר צוות | תפקיד בתהליך | תחום בקוד |
+## צוות ורוטציית תפקידים
+
+| חבר צוות | תפקידים בספרינטים | תחומים עיקריים |
 | --- | --- | --- |
-| ישראל שטיינברג | ראש צוות, Scrum Master | הרשמה (#92, #94), מונים בלוח הבקרה (#30), שלד התשתית |
-| עמית סיסאי | | הקמת Firebase, כניסה והתנתקות (#93, #95), דחיפות ופרטי מטלה (#31, #32) |
-| אוראל שמואלי | Product Owner | סנכרון Moodle (#65, #66, #69, #71, #72, #76) |
-| יהונתן סעדון | | סנכרון Moodle, יחד עם אוראל |
-
-## Sprint 1: 29.11.2026 עד 06.12.2026
-
-**מטרה:** זרימה אחת שעובדת מקצה לקצה: הרשמה ← כניסה ← חיבור טוקן Moodle ← ייבוא מטלות ← הצגה בלוח הבקרה.
-
-| מתי | מה | מי |
-| --- | --- | --- |
-| חמישי 3.12 | הקמת Firebase (Auth + Firestore), שליחת המפתחות לכולם | עמית |
-| חמישי 3.12 | שלד שרץ ב-docker compose, הגנה על main | ישראל |
-| שישי 4.12, עד 12:00 | מבנה `assignments` ב-`docs/firestore-schema.md` | אוראל + יהונתן |
-| שישי 4.12, עד 14:00 | ניהול משתמשים | ישראל, עמית |
-| שישי 4.12, עד 14:00 | סנכרון Moodle | אוראל + יהונתן |
-| שבת 5.12 | **לא עובדים** | |
-| ראשון 6.12 | המשך פיתוח, ולוח בקרה אחרי שהמבנה מוכן | כולם |
-| ראשון 6.12, ערב | Review, Retro, "מסקנות הספרינט" ו-Release `v0.1` | כולם |
-
-לא עובדים בשבת, וביום שישי מסיימים עד 14:00. Daily Scrum מתקיים בימים חמישי, שישי וראשון.
-
-**הועבר ל-Sprint 2 (7.12 עד 13.12):** רענון ידני #74, סנכרון תקופתי #75, ניתוק חשבון #144, הסתרת מטלות #230.
-**Sprint 2 (תכנון):** סינון וחיפוש, דיווח שעות, מערכת שעות, שיתוף מטלות קהילתי.
-**Sprint 3 (תכנון):** העוזר האקדמי מבוסס AI.
-
-## תיעוד שוטף בוויקי
-
-| דף | מי מתעד | מתי |
-| --- | --- | --- |
-| Daily Scrum | Scrum Master | כל יום |
-| Sprint Planning (מטרה ו-Backlog) | Product Owner | תחילת ספרינט |
-| UML sprint planning (Use Case + Activity) | כל אחד לסיפורים שלו | תחילת ספרינט |
-| Sprint Review | Product Owner | סוף ספרינט |
-| מסקנות הספרינט (Retrospective) | Scrum Master | סוף ספרינט |
+| **ישראל שטיינברג** | ראש צוות · SM (S1, S2) · PO (S3) | תשתית, הרשמה (`#92`, `#94`), מוני לוח הבקרה (`#30`), תשתית AI (`#273`) והעוזר האקדמי (`#5`, `#7`, `#10`) |
+| **אוראל שמואלי** | PO (S1) · SM (S3) | חיבור Moodle, העדפות הסתרה (`#65`, `#66`, `#144`, `#230`), ארכיטקטורת ואחסון מערכת השעות (`#149`, `#150`, `#103`) |
+| **עמית סיסאי** | PO (S2) | Firebase, כניסה והתנתקות (`#93`, `#95`), רענון ודחיפות מטלות (`#31`, `#32`, `#74`, `#75`), חלונות למידה (`#190`) |
+| **יהונתן סעדון** | מפתח | ייבוא וסינון מטלות (`#34–#36`, `#69`, `#71`, `#72`), עריכת מטלות (`#40`), הוספה/עריכה/מחיקה וחפיפות במערכת (`#82–#89`) |
 
 ## כללי עבודה
 
-בקצרה: אין עבודה בלי משימה, ענף `feature/<id>-...` לכל משימה, `AB#<id>` בכל commit ו-`Fixes AB#<id>` בכל PR.
-הפירוט המלא נמצא ב-[CONTRIBUTING.md](CONTRIBUTING.md).
+אין עבודה בלי משימה ב־Azure Boards, ענף `feature/<id>-...` מ־`main`, קישור `AB#<id>` בכל commit ו־`Fixes AB#<id>` בכל PR, ומיזוג לאחר Code Review ובדיקות ירוקות. הפירוט המלא נמצא ב־[CONTRIBUTING.md](CONTRIBUTING.md).
