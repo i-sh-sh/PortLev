@@ -7,6 +7,7 @@
   import { loadHiddenIds } from '../lib/moodleHidden.js';
   import { requestRecommendations } from '../lib/assistantApi.js';
   import {
+    LESSON_TYPE_LABELS,
     QUICK_QUESTIONS,
     URGENCY_META,
     createAssistantController,
@@ -132,7 +133,38 @@
           {:else}
             <article class="bubble bot">
               <p class="summary">{msg.summary}</p>
-              {#if msg.recommendations.length}
+              {#if msg.intent === 'schedule'}
+                {#if msg.lessons.length}
+                  <ol class="lesson-list">
+                    {#each msg.lessons as lesson (`${lesson.id}-${lesson.date}-${lesson.start_time}`)}
+                      <li class="lesson-card">
+                        <div class="lesson-top">
+                          <span class="lesson-time">
+                            <Icon name="clock" size={14} />
+                            <bdi dir="ltr">{lesson.start_time}–{lesson.end_time}</bdi>
+                          </span>
+                          <div class="lesson-title">
+                            <strong>{lesson.course_name}</strong>
+                            <small>{lesson.weekday_label} · <bdi dir="ltr">{lesson.date_display}</bdi></small>
+                          </div>
+                          {#if lesson.lesson_type && LESSON_TYPE_LABELS[lesson.lesson_type]}
+                            <span class="pill neutral">{LESSON_TYPE_LABELS[lesson.lesson_type]}</span>
+                          {/if}
+                        </div>
+                        <div class="lesson-room" class:unknown={!lesson.room}>
+                          <Icon name="school" size={14} />
+                          <span>{lesson.room_display}</span>
+                        </div>
+                      </li>
+                    {/each}
+                  </ol>
+                {:else}
+                  <a class="connect-link inline" href="#/schedule">
+                    <Icon name="calendar" size={14} />
+                    מעבר למערכת השעות
+                  </a>
+                {/if}
+              {:else if msg.recommendations.length}
                 <ol class="rec-list">
                   {#each msg.recommendations as rec (rec.id)}
                     {@const badge = URGENCY_META[rec.urgency] ?? URGENCY_META.no_due}
@@ -351,6 +383,34 @@
   .rec-meta { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12.5px; color: var(--muted); }
   .due, .hours { display: inline-flex; align-items: center; gap: 5px; }
   .reason { font-size: 13.5px; color: var(--ink); line-height: 1.5; }
+
+  .lesson-list { list-style: none; display: grid; gap: 10px; padding: 0; margin: 0; }
+  .lesson-card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    display: grid;
+    gap: 8px;
+  }
+  .lesson-top { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+  .lesson-time {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--green-tint);
+    color: var(--green);
+    font-weight: 700;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .lesson-title { flex: 1; min-width: 140px; display: grid; gap: 2px; }
+  .lesson-title strong { font-size: 15px; color: var(--ink); }
+  .lesson-title small { font-size: 12.5px; color: var(--muted); }
+  .lesson-room { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); font-weight: 500; }
+  .lesson-room.unknown { color: var(--muted); font-style: italic; }
 
   .loading-bubble {
     display: inline-flex;

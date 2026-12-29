@@ -7,7 +7,17 @@ export const QUICK_QUESTIONS = [
     label: 'במה כדאי להתמקד השבוע?',
     question: 'במה כדאי להתמקד השבוע?',
   },
+  {
+    id: 'today-schedule',
+    label: 'אילו שיעורים יש לי היום?',
+    question: 'אילו שיעורים יש לי היום?',
+  },
 ];
+
+export const LESSON_TYPE_LABELS = {
+  lecture: 'הרצאה',
+  practice: 'תרגול',
+};
 
 export const URGENCY_META = {
   critical: { label: 'דחוף מאוד', tone: 'critical' },
@@ -124,8 +134,10 @@ export function createAssistantController(sendRecommend, onChange = () => {}) {
           {
             id: `a-${currentSession}-${reqSeq}`,
             role: 'assistant',
+            intent: response?.intent ?? 'assignments',
             summary: response?.summary ?? '',
             recommendations: Array.isArray(response?.recommendations) ? response.recommendations : [],
+            lessons: Array.isArray(response?.lessons) ? response.lessons : [],
             source: response?.source ?? 'fallback',
             totalOpen: response?.total_open ?? 0,
           },
