@@ -16,7 +16,7 @@
     { href: '#/dashboard', label: 'לוח הבקרה', icon: 'dashboard' },
     { href: '#/schedule', label: 'המערכת שלי', icon: 'calendar' },
     { href: '#/assignments', label: 'מטלות והגשות', icon: 'tasks' },
-    { href: null, label: 'העוזר האקדמי', icon: 'sparkles' },
+    { href: '#/assistant', label: 'העוזר האקדמי', icon: 'sparkles' },
   ];
 
   let initial = $derived((session.user?.email ?? '?')[0].toUpperCase());
