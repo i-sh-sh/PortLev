@@ -11,6 +11,7 @@
   import MoodleWelcome from './pages/MoodleWelcome.svelte';
   import Dashboard from './pages/Dashboard.svelte';
   import Schedule from './pages/Schedule.svelte';
+  import Assistant from './pages/Assistant.svelte';
   import MoodleAssignments from './components/MoodleAssignments.svelte';
 
   // Public screens: full-page, no sidebar.
@@ -27,6 +28,7 @@
     '#/dashboard': { page: Dashboard, title: 'לוח הבקרה' },
     '#/schedule': { page: Schedule, title: 'המערכת שלי' },
     '#/assignments': { page: MoodleAssignments, title: 'מטלות והגשות', props: { filterable: true } },
+    '#/assistant': { page: Assistant, title: 'העוזר האקדמי' },
     '#/moodle': { page: MoodleConnect, title: 'חיבור ל-Moodle' },
   };
 

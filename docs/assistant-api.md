@@ -77,11 +77,31 @@
 - `build_assignment_context(...)` ב־`backend/app/assistant_context.py` מספקת `AssistantContext` נקי ומבודד לפי `user_uid`.
 - `recommend_assignments(..., generate_fn=...)` ב־`backend/app/assistant_ranking.py` מקבלת `generate_fn` בר־החלפה, כך ש־`#13` יכול לעטוף את הקריאה בשכבת עמידות, ניטור ובידוד הקשר בלי לשנות את חוזה הנתיב.
 
-## 4. הרצת בדיקות
+## 4. ממשק המשתמש, שאלות מהירות, איפוס שיחה וביצועים (`AB#177`, `AB#178`, `AB#185`, `AB#186`)
+
+- **מסך העוזר (`#/assistant`):** מומש ב־`frontend/src/pages/Assistant.svelte` וב־`frontend/src/lib/assistantState.js` (מופרד מ־UI לבדיקות יחידה ב־Node).
+- **שאלות מהירות (`AB#185`, `AB#198`):** מוצגים שני הכפתורים הפעילים: **"במה כדאי להתמקד השבוע?"** (ניתוב למטלות) ו-**"אילו שיעורים יש לי היום?"** (ניתוב למערכת השעות האישית). שאלת חלון הלמידה תתווסף לאחר שילוב `#8`.
+- **מענה ממוקד לסדר יום ושיעורים (`AB#198`, `AB#199`, `AB#200`, `AB#201`):**
+  - ב־`backend/app/assistant_schedule.py` מזוהות כוונות של שיעורים, היום/מחר/יום בשבוע ומיקום/חדר, ומנותבות ל־`ScheduleStore(get_db(), user.uid).read_snapshot(...)` לפי שעון ישראל (`Asia/Jerusalem`).
+  - התשובה מוחזרת באותו נתיב עם `intent: "schedule"` ומערך `lessons` ממוין כרונולוגית (שם קורס, תאריך, `start_time`, `end_time`, `room` ו-`room_display` עם `"מיקום לא ידוע"` כשחדר חסר — בלי להמציא מידע).
+  - פועל גם כשרשימת המטלות ריקה או שכל המטלות הוגשו, ללא המלצות מטלות לא רלוונטיות. כשל בגישה ל־Firestore מחזיר `503` (ולא מערכת ריקה).
+  - שעות ותאריכים מבודדים ב־`<bdi dir="ltr">` לתצוגה תקינה ב־RTL ובמובייל (`390x844`).
+- **שיחה חדשה וביטול בקשות (`AB#186`):** לחיצה אחת על **"שיחה חדשה"** מגדילה `sessionId`, מנקה הודעות ושגיאות ומבטלת בקשה פתוחה דרך `AbortController`. תשובה מאוחרת מבקשה מבוטלת נזרקת ואינה מוחזרת לשיחה.
+- **ביצועים ועומס (`AB#178`):**
+  - Cache קצר (`30s`, מוגבל ל־`2048` רשומות) עם מפתח `(user_uid, data_version, question, max_items)` — כל שינוי במטלות משנה מיד את `data_version` ולכן לא מוצג מידע מיושן.
+  - הגבלת מקביליות ל־LLM (`MAX_CONCURRENT_LLM_CALLS = 16`): תחת עומס חריג בקשות עודפות מקבלות מיד את הדירוג המקומי בלי להמתין בתור.
+  - בדיקת עומס של `1,000` משתמשים מקבילים (cache קר) רצה מול ספק מדומה ללא צריכת מכסת Gemini אמיתית.
+
+## 5. הרצת בדיקות
 ```powershell
+# Backend unit tests
+python -m unittest backend/tests/test_assistant_recommend.py -v
+# או ב-Docker:
 docker compose run --rm --no-deps backend pytest -q tests/test_assistant_recommend.py
-```
-או מקומית מתוך `backend/`:
-```powershell
-python -m unittest tests/test_assistant_recommend.py -v
+
+# Load test (1,000 concurrent cold-cache users in mock mode, p95 <= 1.5s)
+python backend/scripts/load_test_assistant.py
+
+# Frontend tests
+node --test frontend/tests/assistantState.test.js
 ```
