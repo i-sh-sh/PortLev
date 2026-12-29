@@ -6,7 +6,9 @@ from fastapi.responses import JSONResponse
 
 from app import config
 from app.firebase import get_current_user
-from app.routers import assistant, auth, dashboard, moodle, moodle_overrides, moodle_preferences, schedule
+from app.routers import (
+    assistant, auth, dashboard, monitoring, moodle, moodle_overrides, moodle_preferences, schedule,
+)
 
 app = FastAPI(title="PortLev API", version="0.4.0")  # keep in sync with CHANGELOG.md
 
@@ -27,6 +29,8 @@ app.include_router(moodle_overrides.router, dependencies=login_required)
 app.include_router(dashboard.router, dependencies=login_required)
 app.include_router(schedule.router, dependencies=login_required)
 app.include_router(assistant.router, dependencies=login_required)
+# No login: it answers only requests that come from the server itself (AB#215).
+app.include_router(monitoring.router)
 
 
 @app.exception_handler(RequestValidationError)
