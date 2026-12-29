@@ -130,6 +130,23 @@ test('cancelInFlight stops stale pre-sync request without showing an error', asy
   assert.equal(ctrl.getState().error, '');
 });
 
+test('a late reply from before a lesson edit is ignored and the next answer is shown (AB#195)', async () => {
+  const replies = [];
+  const ctrl = createAssistantController(() => new Promise(resolve => replies.push(resolve)));
+  const answer = room => ({ intent: 'schedule', lessons: [{ id: 'l1', room }] });
+
+  const beforeEdit = ctrl.ask('אילו שיעורים יש לי היום?', null);
+  ctrl.cancelInFlight(); // Assistant.svelte calls this when the student leaves to edit a lesson.
+  const afterEdit = ctrl.ask('אילו שיעורים יש לי היום?', null);
+  replies[1](answer('new room'));
+  assert.equal(await afterEdit, true);
+  replies[0](answer('old room'));
+  assert.equal(await beforeEdit, false);
+
+  const rooms = ctrl.getState().messages.filter(m => m.role === 'assistant').map(m => m.lessons[0].room);
+  assert.deepEqual(rooms, ['new room']);
+});
+
 test('schedule intent response stores lessons even without Moodle snapshot', async () => {
   const ctrl = createAssistantController(async payload => {
     assert.equal(payload.question, 'אילו שיעורים יש לי היום?');
