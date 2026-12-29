@@ -1,6 +1,8 @@
 """PortLev API entry point. Feature code goes in app/routers/, not here."""
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app import config
 from app.firebase import get_current_user
@@ -25,6 +27,13 @@ app.include_router(moodle_overrides.router, dependencies=login_required)
 app.include_router(dashboard.router, dependencies=login_required)
 app.include_router(schedule.router, dependencies=login_required)
 app.include_router(assistant.router, dependencies=login_required)
+
+
+@app.exception_handler(RequestValidationError)
+def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Say what is wrong with a request without repeating what was sent, e.g. a token (AB#213)."""
+    errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse({"detail": errors}, status_code=422)
 
 
 @app.get("/api/health")

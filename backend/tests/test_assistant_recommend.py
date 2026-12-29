@@ -285,6 +285,7 @@ try:
     from fastapi.testclient import TestClient
     from app import firebase
     from app.main import app as fastapi_app
+    from tests.test_schedule_store import FakeFirestore
     HAS_FASTAPI = True
 except ImportError:
     HAS_FASTAPI = False
@@ -305,7 +306,8 @@ class AssistantRouterTests(unittest.TestCase):
                 raise HTTPException(401, "Login required")
             return firebase.User(uid="alice", email="alice@jct.ac.il", name="Alice")
 
-        with patch.object(firebase, "verify_id_token", verify):
+        with patch.object(firebase, "verify_id_token", verify), \
+                patch("app.routers.assistant.get_db", FakeFirestore):
             bad = self.client.post(
                 "/api/assistant/recommend",
                 headers={"Authorization": "Bearer alice"},
