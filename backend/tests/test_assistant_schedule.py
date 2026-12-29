@@ -9,11 +9,11 @@ from app.assistant_schedule import (
     ScheduleQueryError,
     answer_schedule_question,
     detect_schedule_query,
-    expand_schedule_snapshot,
     israel_today,
 )
 from app.schedule_models import LessonDefinition, OccurrenceException
 from app.schedule_store import ScheduleSnapshot, StoredLesson
+from app.schedule_service import expand_schedule_snapshot
 
 
 def sample_snapshot() -> ScheduleSnapshot:
@@ -137,7 +137,7 @@ class AssistantScheduleAnswerTests(unittest.TestCase):
         q = detect_schedule_query("אילו שיעורים יש לי היום?", now=tue)
         snap = sample_snapshot()
 
-        res = answer_schedule_question(q, read_snapshot=lambda _s, _e: snap)
+        res = answer_schedule_question(q, read_schedule=lambda start, end: expand_schedule_snapshot(snap, start, end))
         self.assertEqual(res.intent, "schedule")
         self.assertEqual(res.recommendations, [])
         self.assertEqual(res.schedule_version, "v7")
@@ -155,7 +155,7 @@ class AssistantScheduleAnswerTests(unittest.TestCase):
         q = detect_schedule_query("באיזה חדר השיעור של מבני נתונים?", now=tue)
         snap = sample_snapshot()
 
-        res = answer_schedule_question(q, read_snapshot=lambda _s, _e: snap)
+        res = answer_schedule_question(q, read_schedule=lambda start, end: expand_schedule_snapshot(snap, start, end))
         self.assertEqual(res.intent, "schedule")
         self.assertEqual([item.id for item in res.lessons], ["l3"])
         self.assertEqual(res.lessons[0].room_display, "חדר 102")
@@ -166,7 +166,7 @@ class AssistantScheduleAnswerTests(unittest.TestCase):
         q = detect_schedule_query("אילו שיעורים יש לי ביום חמישי?", now=tue)  # Thursday 2026-12-31
         snap = sample_snapshot()
 
-        res = answer_schedule_question(q, read_snapshot=lambda _s, _e: snap)
+        res = answer_schedule_question(q, read_schedule=lambda start, end: expand_schedule_snapshot(snap, start, end))
         self.assertEqual(res.intent, "schedule")
         self.assertEqual(res.source, "empty")
         self.assertEqual(res.lessons, [])
@@ -181,7 +181,7 @@ class AssistantScheduleAnswerTests(unittest.TestCase):
             raise RuntimeError("Firestore unavailable")
 
         with self.assertRaises(ScheduleQueryError):
-            answer_schedule_question(q, read_snapshot=broken_store)
+            answer_schedule_question(q, read_schedule=broken_store)
 
     def test_expand_snapshot_handles_once_and_weekly_across_range(self):
         snap = ScheduleSnapshot(
@@ -202,10 +202,11 @@ class AssistantScheduleAnswerTests(unittest.TestCase):
             ],
             exceptions=[],
         )
-        items = expand_schedule_snapshot(snap, date(2026, 12, 27), date(2027, 1, 2))
-        self.assertEqual(len(items), 1)
-        self.assertEqual(items[0].date, "2026-12-31")
-        self.assertEqual(items[0].room_display, UNKNOWN_ROOM_LABEL)
+        q = detect_schedule_query('מה המערכת שלי השבוע?', now=datetime(2026, 12, 29))
+        response = answer_schedule_question(q, read_schedule=lambda start, end: expand_schedule_snapshot(snap, start, end))
+        self.assertEqual(len(response.lessons), 1)
+        self.assertEqual(response.lessons[0].date, "2026-12-31")
+        self.assertEqual(response.lessons[0].room_display, UNKNOWN_ROOM_LABEL)
 
 
 if __name__ == "__main__":

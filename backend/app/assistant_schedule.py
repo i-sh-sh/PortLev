@@ -1,8 +1,8 @@
 """Schedule & daily-agenda intent routing and server-side query adapter (AB#198, AB#199).
 
 Routes questions about today's classes, weekly schedule, or room/building
-locations directly to the authenticated user's personal schedule in Firestore
-(`ScheduleStore`), normalized to `Asia/Jerusalem` time. Works independently of
+locations through the shared schedule service for the authenticated user,
+normalized to `Asia/Jerusalem` time. Works independently of
 Moodle assignments (even when the student has no open assignments).
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.assistant_context import AssistantRecommendResponse, ScheduleLessonItem
-from app.schedule_store import ScheduleSnapshot
+from app.schedule_service import ScheduleResult
 
 UNKNOWN_ROOM_LABEL = "מיקום לא ידוע"
 
@@ -186,65 +186,23 @@ def detect_schedule_query(question: str, *, now: datetime | None = None) -> Sche
     return ScheduleQuery(today, today, "היום", True, is_location, course_terms)
 
 
-def expand_schedule_snapshot(
-    snapshot: ScheduleSnapshot,
-    start_date: date,
-    end_date: date,
-) -> list[ScheduleLessonItem]:
-    """Expand stored definitions and apply exceptions over [start_date, end_date] inclusively."""
-    if start_date > end_date:
-        raise ValueError("Invalid date range")
-
-    exceptions = {(exc.lesson_id, exc.date): exc for exc in snapshot.exceptions}
-    items: list[ScheduleLessonItem] = []
-
-    for stored in snapshot.lessons:
-        if stored.is_deleted:
-            continue
-        lesson = stored.lesson
-        first = date.fromisoformat(lesson.first_date)
-        until = date.fromisoformat(lesson.until_date)
-        range_start = max(start_date, first)
-        range_end = min(end_date, until)
-        if range_start > range_end:
-            continue
-
-        if lesson.recurrence == "once":
-            occ_dates = [first] if range_start <= first <= range_end else []
-        else:
-            offset = (first.weekday() - range_start.weekday()) % 7
-            cur = range_start + timedelta(days=offset)
-            occ_dates = []
-            while cur <= range_end:
-                occ_dates.append(cur)
-                cur += timedelta(days=7)
-
-        for occ in occ_dates:
-            occ_iso = occ.isoformat()
-            effective = lesson
-            exc = exceptions.get((stored.id, occ_iso))
-            if exc:
-                if exc.is_cancelled:
-                    continue
-                effective = exc.apply_to(lesson)
-
-            room = effective.room
-            items.append(
-                ScheduleLessonItem(
-                    id=stored.id,
-                    course_name=_clean_course_title(effective.course_name),
-                    date=occ_iso,
-                    date_display=occ.strftime("%d.%m.%Y"),
-                    weekday_label=HEBREW_WEEKDAYS[occ.weekday()],
-                    start_time=effective.start_time,
-                    end_time=effective.end_time,
-                    room=room,
-                    room_display=room if room else UNKNOWN_ROOM_LABEL,
-                    lesson_type=effective.lesson_type,
-                )
-            )
-
-    items.sort(key=lambda item: (item.date, item.start_time, item.end_time, item.id))
+def _schedule_items(result: ScheduleResult) -> list[ScheduleLessonItem]:
+    """Format shared occurrences for the assistant without recalculating the schedule."""
+    items = []
+    for lesson in result.lessons:
+        day = date.fromisoformat(lesson['date'])
+        items.append(ScheduleLessonItem(
+            id=lesson['id'],
+            course_name=_clean_course_title(lesson['course_name']),
+            date=lesson['date'],
+            date_display=day.strftime('%d.%m.%Y'),
+            weekday_label=HEBREW_WEEKDAYS[day.weekday()],
+            start_time=lesson['start_time'],
+            end_time=lesson['end_time'],
+            room=lesson['room'],
+            room_display=lesson['room'] or UNKNOWN_ROOM_LABEL,
+            lesson_type=lesson.get('lesson_type'),
+        ))
     return items
 
 
@@ -267,15 +225,15 @@ def _filter_by_course_terms(
 def answer_schedule_question(
     query: ScheduleQuery,
     *,
-    read_snapshot: Callable[[str, str], ScheduleSnapshot],
+    read_schedule: Callable[[date, date], ScheduleResult],
 ) -> AssistantRecommendResponse:
-    """Build a focused Hebrew schedule response from the user's verified ScheduleStore snapshot."""
+    """Build a focused Hebrew response from the authenticated user's shared schedule."""
     try:
-        snapshot = read_snapshot(query.start_date.isoformat(), query.end_date.isoformat())
+        result = read_schedule(query.start_date, query.end_date)
+        lessons = _schedule_items(result)
     except Exception as exc:
         raise ScheduleQueryError("לא ניתן לטעון את מערכת השעות כרגע. נסו שוב.") from exc
 
-    lessons = expand_schedule_snapshot(snapshot, query.start_date, query.end_date)
     filtered = _filter_by_course_terms(lessons, query.course_terms) if query.course_terms else lessons
 
     # If the user asked for a specific day AND no course terms matched anything,
@@ -298,9 +256,9 @@ def answer_schedule_question(
             recommendations=[],
             lessons=[],
             source="empty",
-            data_version=f"schedule:{snapshot.schedule_version}",
+            data_version=f"schedule:{result.schedule_version}",
             total_open=0,
-            schedule_version=snapshot.schedule_version,
+            schedule_version=result.schedule_version,
         )
 
     count = len(filtered)
@@ -331,7 +289,7 @@ def answer_schedule_question(
         recommendations=[],
         lessons=filtered,
         source="fallback",
-        data_version=f"schedule:{snapshot.schedule_version}",
+        data_version=f"schedule:{result.schedule_version}",
         total_open=0,
-        schedule_version=snapshot.schedule_version,
+        schedule_version=result.schedule_version,
     )

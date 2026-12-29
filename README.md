@@ -105,6 +105,7 @@ PortLev/
 │   │   ├── moodle_token_store.py    # שמירה/מחיקה של חיבור Moodle למשתמש
 │   │   ├── schedule_models.py       # מודלים ואימותים למערכת השעות
 │   │   ├── schedule_store.py        # אחסון סדרות וחריגים ב-Firestore
+│   │   ├── schedule_service.py      # שליפה משותפת למערכת השבועית ולעוזר (AB#151)
 │   │   ├── schedule_conflicts.py    # מנוע זיהוי חפיפות שיעורים
 │   │   ├── schedule_cleanup.py      # ניקוי שיעורים שנמחקו
 │   │   ├── study_windows.py         # חישוב חלונות לימוד פנויים בין שיעורים
