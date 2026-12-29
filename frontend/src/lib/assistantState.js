@@ -27,7 +27,7 @@ export const URGENCY_META = {
   no_due: { label: 'ללא מועד', tone: 'neutral' },
 };
 
-export function buildRecommendPayload(question, snapshot, hiddenIds = [], maxItems = 5) {
+export function buildRecommendPayload(question, snapshot, hiddenIds = [], maxItems = 5, history = []) {
   const cleaned = typeof question === 'string' ? question.trim() : '';
   const assignments = Array.isArray(snapshot?.assignments)
     ? snapshot.assignments.map(a => ({
@@ -49,12 +49,23 @@ export function buildRecommendPayload(question, snapshot, hiddenIds = [], maxIte
       }))
     : [];
 
+  const safeHistory = Array.isArray(history)
+    ? history
+        .slice(-8)
+        .map(msg => ({
+          role: msg.role === 'user' ? 'user' : 'assistant',
+          text: String(msg.role === 'user' ? msg.text ?? '' : msg.summary ?? '').trim().slice(0, 1000),
+        }))
+        .filter(turn => turn.text.length > 0)
+    : [];
+
   return {
     question: cleaned,
     assignments,
     courses,
     hiddenIds: Array.isArray(hiddenIds) ? hiddenIds : [],
     maxItems,
+    ...(safeHistory.length ? { history: safeHistory } : {}),
   };
 }
 
@@ -103,6 +114,7 @@ export function createAssistantController(sendRecommend, onChange = () => {}) {
 
     const currentSession = state.sessionId;
     const reqSeq = ++activeRequestSeq;
+    const priorMessages = state.messages;
     const controller = new AbortController();
     activeController = controller;
 
@@ -118,7 +130,7 @@ export function createAssistantController(sendRecommend, onChange = () => {}) {
     };
     emit();
 
-    const payload = buildRecommendPayload(cleaned, snapshot, hiddenIds, maxItems);
+    const payload = buildRecommendPayload(cleaned, snapshot, hiddenIds, maxItems, priorMessages);
     try {
       const response = await sendRecommend(payload, controller.signal);
       if (state.sessionId !== currentSession || activeRequestSeq !== reqSeq) {

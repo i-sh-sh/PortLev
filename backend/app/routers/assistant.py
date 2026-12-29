@@ -1,4 +1,4 @@
-"""Academic Assistant API routes (Epic #1, US #5 & US #10 - AB#175, AB#176, AB#198)."""
+"""Academic Assistant API routes (Epic #1, US #5, US #7 & US #10)."""
 from fastapi import APIRouter, HTTPException, Response
 
 from app.assistant_context import (
@@ -6,7 +6,11 @@ from app.assistant_context import (
     AssistantRecommendResponse,
     build_assignment_context,
 )
-from app.assistant_ranking import recommend_assignments
+from app.assistant_ranking import (
+    chat_with_assistant,
+    is_assignment_priority_question,
+    recommend_assignments,
+)
 from app.assistant_schedule import (
     ScheduleQueryError,
     answer_schedule_question,
@@ -24,7 +28,7 @@ def recommend(
     user: CurrentUser,
     response: Response,
 ) -> AssistantRecommendResponse:
-    """Route schedule questions to the user's personal ScheduleStore, or prioritize assignments."""
+    """Route schedule questions, prioritized assignment requests, or free-form academic chat."""
     response.headers["Cache-Control"] = "no-store"
 
     schedule_query = detect_schedule_query(body.question)
@@ -36,4 +40,6 @@ def recommend(
             raise HTTPException(503, str(exc), headers={"Cache-Control": "no-store"}) from None
 
     context = build_assignment_context(user_uid=user.uid, request=body)
-    return recommend_assignments(context, max_items=body.max_items)
+    if is_assignment_priority_question(body.question):
+        return recommend_assignments(context, max_items=body.max_items)
+    return chat_with_assistant(context, history=body.history)

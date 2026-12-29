@@ -164,3 +164,28 @@ test('schedule intent response stores lessons even without Moodle snapshot', asy
   assert.equal(botMsg.lessons.length, 1);
   assert.equal(botMsg.lessons[0].room_display, 'מיקום לא ידוע');
 });
+
+test('follow-up questions include prior conversation history and reset clears it', async () => {
+  const seenHistories = [];
+  const ctrl = createAssistantController(async payload => {
+    seenHistories.push(payload.history ?? []);
+    return {
+      intent: 'chat',
+      summary: `תשובה ל-${payload.question}`,
+      recommendations: [],
+      lessons: [],
+      source: 'ai',
+      total_open: 0,
+    };
+  });
+
+  await ctrl.ask('שלום', SNAPSHOT);
+  await ctrl.ask('תן טיפ ללמידה', SNAPSHOT);
+  assert.equal(seenHistories[0].length, 0);
+  assert.equal(seenHistories[1].length, 2);
+  assert.equal(seenHistories[1][0].text, 'שלום');
+
+  ctrl.reset();
+  await ctrl.ask('שאלה חדשה', SNAPSHOT);
+  assert.equal(seenHistories[2].length, 0);
+});

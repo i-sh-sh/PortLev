@@ -15,8 +15,9 @@ import os
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "backend"))
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+ROOT = BACKEND_DIR.parent
+sys.path.insert(0, str(BACKEND_DIR))
 
 from app.ai_client import AIAttachment, generate_json, load_ai_settings  # noqa: E402
 
