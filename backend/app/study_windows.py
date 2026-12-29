@@ -1,7 +1,7 @@
 """Free study windows between a student's lessons (AB#190).
 
 A pure calculation: no database, network or clock. Lessons use the shape of
-docs/schedule-api.md, so the result of get_user_schedule can be passed in as is.
+docs/schedule-api.md: a list of dicts, one for each occurrence, with date and hours.
 """
 from collections import defaultdict
 from dataclasses import dataclass

@@ -12,6 +12,11 @@ export const QUICK_QUESTIONS = [
     label: 'אילו שיעורים יש לי היום?',
     question: 'אילו שיעורים יש לי היום?',
   },
+  {
+    id: 'study-time',
+    label: 'מתי כדאי לי ללמוד השבוע?',
+    question: 'מתי כדאי לי ללמוד השבוע?',
+  },
 ];
 
 export const LESSON_TYPE_LABELS = {
@@ -138,6 +143,8 @@ export function createAssistantController(sendRecommend, onChange = () => {}) {
             summary: response?.summary ?? '',
             recommendations: Array.isArray(response?.recommendations) ? response.recommendations : [],
             lessons: Array.isArray(response?.lessons) ? response.lessons : [],
+            study: response?.study ?? null,
+            scheduleIsEmpty: response?.schedule_is_empty ?? false,
             source: response?.source ?? 'fallback',
             totalOpen: response?.total_open ?? 0,
           },
