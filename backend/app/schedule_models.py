@@ -31,11 +31,13 @@ class LessonDefinition:
     until_date: str
     room: str | None = None
     color: str | None = None
+    course_id: int | None = None
+    lesson_type: Literal["lecture", "practice"] | None = None
 
     def __post_init__(self) -> None:
         """Normalize optional fields and validate the complete lesson on creation."""
-        if not isinstance(self.course_name, str) or not 1 <= len(self.course_name.strip()) <= 100:
-            raise ValueError("שם הקורס חייב להכיל בין 1 ל-100 תווים")
+        if not isinstance(self.course_name, str) or not 1 <= len(self.course_name.strip()) <= 500:
+            raise ValueError("שם הקורס חייב להכיל בין 1 ל-500 תווים")
         self.course_name = self.course_name.strip()
 
         _validate_time(self.start_time)
@@ -50,6 +52,11 @@ class LessonDefinition:
         if until < first or (self.recurrence == "once" and until != first):
             raise ValueError("טווח התאריכים אינו מתאים לסוג החזרה")
 
+        if self.course_id is not None and (type(self.course_id) is not int or self.course_id <= 0):
+            raise ValueError("מזהה קורס לא תקין")
+        if self.lesson_type not in (None, "lecture", "practice"):
+            raise ValueError("סוג שיעור לא תקין")
+
         if self.room is not None:
             if not isinstance(self.room, str):
                 raise ValueError("החדר חייב להיות מחרוזת או null")
@@ -62,7 +69,13 @@ class LessonDefinition:
 
     def to_dict(self) -> dict:
         """Return the lesson fields as a Firestore-compatible dictionary."""
-        return asdict(self)
+        fields = asdict(self)
+        # Keep older lesson records compatible with the existing schedule consumers.
+        if self.course_id is None:
+            fields.pop("course_id")
+        if self.lesson_type is None:
+            fields.pop("lesson_type")
+        return fields
 
 
 @dataclass

@@ -37,7 +37,7 @@ class TestLessonDefinition(unittest.TestCase):
         self.assertEqual(lesson.first_date, lesson.until_date)
 
     def test_name_validation(self):
-        for name in ("", "   ", "A" * 101, None):
+        for name in ("", "   ", "A" * 501, None):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 make_lesson(course_name=name)
 

@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import config
 from app.firebase import get_current_user
-from app.routers import auth, dashboard, moodle, moodle_preferences, moodle_overrides
+from app.routers import auth, dashboard, moodle, moodle_preferences, moodle_overrides, schedule
 
 app = FastAPI(title="PortLev API", version="0.2.0")  # keep in sync with CHANGELOG.md
 
@@ -23,6 +23,7 @@ app.include_router(moodle.router, dependencies=login_required)
 app.include_router(moodle_preferences.router, dependencies=login_required)
 app.include_router(moodle_overrides.router, dependencies=login_required)
 app.include_router(dashboard.router, dependencies=login_required)
+app.include_router(schedule.router, dependencies=login_required)
 
 
 @app.get("/api/health")
