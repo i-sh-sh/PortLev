@@ -14,7 +14,7 @@ from app.assistant_context import (
     build_assignment_context,
     serialize_ranked_for_ai,
 )
-from app.assistant_ranking import recommend_assignments
+from app.assistant_ranking import clear_recommendation_cache, recommend_assignments
 
 IL_TZ = timezone(timedelta(hours=2))
 NOW = datetime(2026, 12, 27, 10, 0, tzinfo=IL_TZ)
@@ -102,7 +102,10 @@ class AssistantContextTests(unittest.TestCase):
 
 
 class AssistantRankingTests(unittest.TestCase):
-    """AB#176: deterministic ordering, anti-hallucination gate, and timeout fallback."""
+    """AB#176, AB#178: deterministic ordering, anti-hallucination gate, caching and timeout fallback."""
+
+    def setUp(self):
+        clear_recommendation_cache()
 
     def test_deterministic_ranking_order_and_tie_breakers(self):
         req = AssistantRecommendRequest.model_validate(sample_request_payload())
@@ -205,6 +208,33 @@ class AssistantRankingTests(unittest.TestCase):
         self.assertEqual(res.source, "fallback")
         self.assertEqual([r.id for r in res.recommendations], [102, 103, 101])
         self.assertTrue(all(r.reason for r in res.recommendations))
+
+    def test_cache_is_user_and_version_isolated(self):
+        calls = 0
+
+        def counting_llm(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            return ai_client.AIResponse(text="{}", data={}, is_mock=True)
+
+        p1 = sample_request_payload()
+        ctx_alice_v1 = build_assignment_context(user_uid="alice", request=AssistantRecommendRequest.model_validate(p1))
+        ctx_bob_v1 = build_assignment_context(user_uid="bob", request=AssistantRecommendRequest.model_validate(p1))
+
+        recommend_assignments(ctx_alice_v1, now=NOW, generate_fn=counting_llm)
+        recommend_assignments(ctx_alice_v1, now=NOW, generate_fn=counting_llm)  # cache hit
+        self.assertEqual(calls, 1)
+
+        # Different user must never share Alice's cache entry.
+        recommend_assignments(ctx_bob_v1, now=NOW, generate_fn=counting_llm)
+        self.assertEqual(calls, 2)
+
+        # Changing assignments changes data_version and immediately misses stale cache.
+        p1["assignments"][0]["status"] = "submitted"
+        ctx_alice_v2 = build_assignment_context(user_uid="alice", request=AssistantRecommendRequest.model_validate(p1))
+        res_v2 = recommend_assignments(ctx_alice_v2, now=NOW, generate_fn=counting_llm)
+        self.assertEqual(calls, 3)
+        self.assertEqual(res_v2.total_open, 6)
 
 
 try:

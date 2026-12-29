@@ -12,6 +12,8 @@ from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
+import threading
+import time
 from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -30,6 +32,45 @@ URGENT_DAYS = 7
 DEFAULT_LLM_TIMEOUT_SECONDS = 1.0
 MAX_REASON_CHARS = 240
 MAX_SUMMARY_CHARS = 400
+CACHE_TTL_SECONDS = 30.0
+CACHE_MAX_ENTRIES = 2048
+MAX_CONCURRENT_LLM_CALLS = 16
+
+_CACHE_LOCK = threading.Lock()
+_RECOMMEND_CACHE: dict[tuple[str, str, str, int], tuple[float, AssistantRecommendResponse]] = {}
+_LLM_SEMAPHORE = threading.BoundedSemaphore(MAX_CONCURRENT_LLM_CALLS)
+
+
+def clear_recommendation_cache() -> None:
+    """Clear the short-lived per-user versioned recommendation cache (tests/admin)."""
+    with _CACHE_LOCK:
+        _RECOMMEND_CACHE.clear()
+
+
+def _cache_get(key: tuple[str, str, str, int]) -> AssistantRecommendResponse | None:
+    now_mono = time.monotonic()
+    with _CACHE_LOCK:
+        entry = _RECOMMEND_CACHE.get(key)
+        if not entry:
+            return None
+        expires_at, cached = entry
+        if expires_at <= now_mono:
+            _RECOMMEND_CACHE.pop(key, None)
+            return None
+        return cached
+
+
+def _cache_put(key: tuple[str, str, str, int], value: AssistantRecommendResponse) -> None:
+    now_mono = time.monotonic()
+    with _CACHE_LOCK:
+        if len(_RECOMMEND_CACHE) >= CACHE_MAX_ENTRIES:
+            expired = [k for k, (exp, _) in _RECOMMEND_CACHE.items() if exp <= now_mono]
+            for k in expired:
+                _RECOMMEND_CACHE.pop(k, None)
+            if len(_RECOMMEND_CACHE) >= CACHE_MAX_ENTRIES:
+                # Drop oldest inserted key when still full.
+                _RECOMMEND_CACHE.pop(next(iter(_RECOMMEND_CACHE)), None)
+        _RECOMMEND_CACHE[key] = (now_mono + CACHE_TTL_SECONDS, value)
 
 _URGENCY_TIER: dict[UrgencyLevel, int] = {
     "critical": 0,
@@ -222,6 +263,7 @@ def recommend_assignments(
     max_items: int = 5,
     generate_fn: Callable[..., ai_client.AIResponse] = ai_client.generate_json,
     llm_timeout: float | None = None,
+    use_cache: bool = True,
 ) -> AssistantRecommendResponse:
     """Rank verified assignments and enrich with bounded-latency Gemini rationales."""
     total_open = len(context.assignments)
@@ -238,53 +280,63 @@ def recommend_assignments(
             total_open=0,
         )
 
+    # Cache key includes user_uid + data_version (SHA-256 of open assignments),
+    # so any change in Moodle data or hidden items immediately misses stale entries.
+    cache_key = (context.user_uid, context.data_version, context.question.lower(), max_items)
+    if use_cache:
+        cached = _cache_get(cache_key)
+        if cached is not None:
+            return cached
+
     ranked = rank_assignments(context.assignments, now=now, max_items=max_items)
     fallback_summary = _fallback_summary(ranked, total_open)
+    result: AssistantRecommendResponse | None = None
 
-    try:
-        base_settings = ai_client.load_ai_settings()
-        timeout_budget = llm_timeout if llm_timeout is not None else _llm_timeout_seconds()
-        bounded_settings = replace(base_settings, timeout=min(base_settings.timeout, timeout_budget))
-        prompt = (
-            f"שאלת הסטודנט: {context.question}\n"
-            f"מטלות מדורגות (JSON מאומת):\n"
-            f"{json.dumps(serialize_ranked_for_ai(ranked), ensure_ascii=False)}"
-        )
-        ai_res = generate_fn(
-            prompt,
-            LLM_EXPLANATION_SCHEMA,
-            system_instruction=_SYSTEM_INSTRUCTION,
-            temperature=0.2,
-            max_output_tokens=512,
-            settings=bounded_settings,
-        )
-        # In mock mode, synthesized schema returns id=1 / "mock", so only adopt valid verified items.
-        if ai_res.is_mock:
-            return AssistantRecommendResponse(
-                summary=fallback_summary,
-                recommendations=ranked,
-                source="fallback",
-                data_version=context.data_version,
-                total_open=total_open,
+    acquired = _LLM_SEMAPHORE.acquire(blocking=False)
+    if acquired:
+        try:
+            base_settings = ai_client.load_ai_settings()
+            timeout_budget = llm_timeout if llm_timeout is not None else _llm_timeout_seconds()
+            bounded_settings = replace(base_settings, timeout=min(base_settings.timeout, timeout_budget))
+            prompt = (
+                f"שאלת הסטודנט: {context.question}\n"
+                f"מטלות מדורגות (JSON מאומת):\n"
+                f"{json.dumps(serialize_ranked_for_ai(ranked), ensure_ascii=False)}"
             )
-        llm_summary, merged_items, applied = _apply_verified_llm_explanations(ranked, ai_res.data)
-        if applied:
-            return AssistantRecommendResponse(
-                summary=llm_summary or fallback_summary,
-                recommendations=merged_items,
-                source="ai",
-                data_version=context.data_version,
-                total_open=total_open,
+            ai_res = generate_fn(
+                prompt,
+                LLM_EXPLANATION_SCHEMA,
+                system_instruction=_SYSTEM_INSTRUCTION,
+                temperature=0.2,
+                max_output_tokens=512,
+                settings=bounded_settings,
             )
-    except ai_client.AIClientError:
-        pass
-    except Exception:
-        pass
+            if not ai_res.is_mock:
+                llm_summary, merged_items, applied = _apply_verified_llm_explanations(ranked, ai_res.data)
+                if applied:
+                    result = AssistantRecommendResponse(
+                        summary=llm_summary or fallback_summary,
+                        recommendations=merged_items,
+                        source="ai",
+                        data_version=context.data_version,
+                        total_open=total_open,
+                    )
+        except ai_client.AIClientError:
+            pass
+        except Exception:
+            pass
+        finally:
+            _LLM_SEMAPHORE.release()
 
-    return AssistantRecommendResponse(
-        summary=fallback_summary,
-        recommendations=ranked,
-        source="fallback",
-        data_version=context.data_version,
-        total_open=total_open,
-    )
+    if result is None:
+        result = AssistantRecommendResponse(
+            summary=fallback_summary,
+            recommendations=ranked,
+            source="fallback",
+            data_version=context.data_version,
+            total_open=total_open,
+        )
+
+    if use_cache:
+        _cache_put(cache_key, result)
+    return result

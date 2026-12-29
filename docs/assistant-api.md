@@ -77,11 +77,26 @@
 - `build_assignment_context(...)` ב־`backend/app/assistant_context.py` מספקת `AssistantContext` נקי ומבודד לפי `user_uid`.
 - `recommend_assignments(..., generate_fn=...)` ב־`backend/app/assistant_ranking.py` מקבלת `generate_fn` בר־החלפה, כך ש־`#13` יכול לעטוף את הקריאה בשכבת עמידות, ניטור ובידוד הקשר בלי לשנות את חוזה הנתיב.
 
-## 4. הרצת בדיקות
+## 4. ממשק המשתמש, שאלות מהירות, איפוס שיחה וביצועים (`AB#177`, `AB#178`, `AB#185`, `AB#186`)
+
+- **מסך העוזר (`#/assistant`):** מומש ב־`frontend/src/pages/Assistant.svelte` וב־`frontend/src/lib/assistantState.js` (מופרד מ־UI לבדיקות יחידה ב־Node).
+- **שאלות מהירות (`AB#185`):** בשלב זה מוצג רק הכפתור הפעיל **"במה כדאי להתמקד השבוע?"** (ללא כפתורים ריקים). שאלות על שיעורי היום וחלון לימוד פנוי יתווספו לאחר שילוב `#10` ו־`#8`.
+- **שיחה חדשה וביטול בקשות (`AB#186`):** לחיצה אחת על **"שיחה חדשה"** מגדילה `sessionId`, מנקה הודעות ושגיאות ומבטלת בקשה פתוחה דרך `AbortController`. תשובה מאוחרת מבקשה מבוטלת נזרקת ואינה מוחזרת לשיחה.
+- **ביצועים ועומס (`AB#178`):**
+  - Cache קצר (`30s`, מוגבל ל־`2048` רשומות) עם מפתח `(user_uid, data_version, question, max_items)` — כל שינוי במטלות משנה מיד את `data_version` ולכן לא מוצג מידע מיושן.
+  - הגבלת מקביליות ל־LLM (`MAX_CONCURRENT_LLM_CALLS = 16`): תחת עומס חריג בקשות עודפות מקבלות מיד את הדירוג המקומי בלי להמתין בתור.
+  - בדיקת עומס של `1,000` משתמשים מקבילים (cache קר) רצה מול ספק מדומה ללא צריכת מכסת Gemini אמיתית.
+
+## 5. הרצת בדיקות
 ```powershell
+# Backend unit tests
+python -m unittest backend/tests/test_assistant_recommend.py -v
+# או ב-Docker:
 docker compose run --rm --no-deps backend pytest -q tests/test_assistant_recommend.py
-```
-או מקומית מתוך `backend/`:
-```powershell
-python -m unittest tests/test_assistant_recommend.py -v
+
+# Load test (1,000 concurrent cold-cache users in mock mode, p95 <= 1.5s)
+python backend/scripts/load_test_assistant.py
+
+# Frontend tests
+node --test frontend/tests/assistantState.test.js
 ```
