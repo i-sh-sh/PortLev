@@ -8,7 +8,7 @@
 | [Azure Boards](https://dev.azure.com/ishteinb/PortLev/_boards) | Epics, Features, User Stories, Tasks (ספרינטים 1–3) |
 | [Wiki](https://dev.azure.com/ishteinb/PortLev/_wiki/wikis/PortLev.wiki) | דף הבית, ייזום, אפיון ותרחישים, DoD, תפקידים, Planning, UML, Daily, Review ומסקנות |
 | [Dashboards](https://dev.azure.com/ishteinb/PortLev/_dashboards) | Overview ו־Sprints (כולל Burndown וגרפים לפי ספרינט) |
-| [חוזי מערכת (`docs/`)](docs/) | [firestore-schema.md](docs/firestore-schema.md) · [schedule-api.md](docs/schedule-api.md) · [ai-infrastructure.md](docs/ai-infrastructure.md) · [assistant-api.md](docs/assistant-api.md) |
+| [חוזי מערכת (`docs/`)](docs/) | [firestore-schema.md](docs/firestore-schema.md) · [schedule-api.md](docs/schedule-api.md) · [ai-infrastructure.md](docs/ai-infrastructure.md) · [assistant-api.md](docs/assistant-api.md) · [study-windows.md](docs/study-windows.md) · [personal-schedule.md](docs/personal-schedule.md) |
 
 ---
 
@@ -18,7 +18,7 @@
 2. **סנכרון Moodle מאובטח (`#65`, `#66`, `#69`, `#71`, `#72`, `#74`, `#75`, `#144`, `#230`):** אימות טוקן בצד השרת בלבד, זיהוי אוטומטי של קורסי הסמסטר הפעיל, ייבוא מטלות וסטטוס הגשה, רענון ידני ואוטומטי, הסתרת מטלות אישית וניתוק חשבון.
 3. **לוח בקרה ומטלות (`#30–#32`, `#34–#36`, `#40`):** מוני מטלות בזמן אמת (פתוחות, דחופות, הוגשו), הדגשת דחיפות, חיפוש, סינון ומיון מתקדמים, ועריכה אישית של פרטי מטלה עם איפוס למודל.
 4. **מערכת שעות שבועית אינטראקטיבית (`#79`, `#80`, `#82–#89`):** לוח שבועי בשעון ישראל (`Asia/Jerusalem`), ציר שעות דינמי, הוספה/עריכה/מחיקה של שיעורים, חריגים למופעים ובדיקת חפיפות אטומית ב־Firestore (`409 Conflict`).
-5. **העוזר האקדמי החכם (`#273`, `#5`, `#7`, `#10`, `#190`):** תשתית AI משותפת בשרת (`Google Gemini 3.5 Flash Lite` + מצב `mock`), תעדוף מטלות דטרמיניסטי ללא הזיות (השרת הוא מקור האמת לעובדות ולתאריכים), מענה ממוקד לשאלות שיעורים וסדר יום, שאלות מהירות, ואיפוס שיחה עם `AbortController`.
+5. **העוזר האקדמי החכם (`#273`, `#5`, `#7`, `#8`, `#9`, `#10`):** תשתית AI משותפת בשרת (`Google Gemini 3.5 Flash Lite` + מצב `mock`), תעדוף מטלות דטרמיניסטי ללא הזיות (השרת הוא מקור האמת לעובדות ולתאריכים), מענה ממוקד לשאלות שיעורים וסדר יום לפי המערכת האישית העדכנית, המלצה מתי ללמוד לפי הזמן הפנוי הארוך והמטלה הדחופה, שאלות מהירות, ואיפוס שיחה עם `AbortController`.
 
 ---
 
@@ -75,6 +75,9 @@ docker compose up -d --build
 ```bash
 # בדיקות יחידה ואינטגרציה ב-Backend (pytest)
 docker compose exec -T backend pytest -q
+
+# מדידת חישוב חלונות הלימוד (יעד: פחות מ-200ms)
+docker compose exec -T backend pytest -s -k dense tests/test_study_windows.py tests/test_assistant_study.py
 
 # בדיקות יחידה ב-Frontend (Node test runner)
 docker compose exec -T frontend sh -c "node --test tests/*.test.js"
