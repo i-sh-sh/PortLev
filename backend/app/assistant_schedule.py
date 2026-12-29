@@ -18,6 +18,9 @@ from app.schedule_service import ScheduleResult
 
 UNKNOWN_ROOM_LABEL = "מיקום לא ידוע"
 
+# The same rule as COURSE_CODE in frontend/src/lib/moodleSemester.js.
+_COURSE_CODE = re.compile(r"^\s*\d{6}\.[123]\.\d{4}(?=\s|$|[-–—])\s*[-–—]?\s*")
+
 # Python date.weekday(): Mon=0..Sun=6. Map to Hebrew day names.
 HEBREW_WEEKDAYS = {
     6: "יום ראשון",
@@ -115,13 +118,8 @@ def israel_today(now: datetime | None = None) -> date:
 
 
 def _clean_course_title(raw_name: str) -> str:
-    """Strip JCT numeric prefix (e.g. '151111.2.5787 - מערכות הפעלה') when present."""
-    cleaned = (raw_name or "").strip()
-    if " - " in cleaned:
-        prefix, rest = cleaned.split(" - ", 1)
-        if any(ch.isdigit() for ch in prefix) and rest.strip():
-            return rest.strip()
-    return cleaned
+    """Strip the Moodle course code (e.g. '151111.2.5787 - ') but keep a personal name like 'אלגו 2 - עם דני'."""
+    return _COURSE_CODE.sub("", raw_name).strip() or raw_name.strip()
 
 
 def _extract_course_terms(question: str) -> tuple[str, ...]:
