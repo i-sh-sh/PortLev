@@ -14,7 +14,12 @@ from app.assistant_context import (
     build_assignment_context,
     serialize_ranked_for_ai,
 )
-from app.assistant_ranking import clear_recommendation_cache, recommend_assignments
+from app.assistant_ranking import (
+    chat_with_assistant,
+    clear_recommendation_cache,
+    is_assignment_priority_question,
+    recommend_assignments,
+)
 
 IL_TZ = timezone(timedelta(hours=2))
 NOW = datetime(2026, 12, 27, 10, 0, tzinfo=IL_TZ)
@@ -235,6 +240,44 @@ class AssistantRankingTests(unittest.TestCase):
         res_v2 = recommend_assignments(ctx_alice_v2, now=NOW, generate_fn=counting_llm)
         self.assertEqual(calls, 3)
         self.assertEqual(res_v2.total_open, 6)
+
+    def test_intent_distinguishes_assignment_priority_from_freeform_chat(self):
+        self.assertTrue(is_assignment_priority_question("במה כדאי להתמקד השבוע?"))
+        self.assertTrue(is_assignment_priority_question("אילו מטלות דחופות יש לי?"))
+        self.assertFalse(is_assignment_priority_question("היי מה המזג האוויר בלונדון"))
+        self.assertFalse(is_assignment_priority_question("שלום, איך אתה יכול לעזור לי?"))
+
+    def test_chat_with_assistant_passes_history_and_returns_chat_intent(self):
+        req = AssistantRecommendRequest.model_validate({
+            **sample_request_payload(),
+            "question": "היי מה המזג האוויר בלונדון",
+            "history": [
+                {"role": "user", "text": "שלום"},
+                {"role": "assistant", "text": "שלום! במה אוכל לעזור?"},
+            ],
+        })
+        ctx = build_assignment_context(user_uid="alice", request=req)
+        captured = {}
+
+        def fake_chat(prompt, **kwargs):
+            captured["prompt"] = prompt
+            return ai_client.AIResponse(
+                text="אני העוזר האקדמי של PortLev ומתמקד בלימודים שלך, לא במזג האוויר.",
+                data=None,
+                model="gemini-3.5-flash-lite",
+                provider="gemini",
+                is_mock=False,
+            )
+
+        with patch.dict(os.environ, {"AI_PROVIDER": "gemini", "AI_API_KEY": "k"}):
+            res = chat_with_assistant(ctx, history=req.history, now=NOW, generate_fn=fake_chat)
+
+        self.assertEqual(res.intent, "chat")
+        self.assertEqual(res.source, "ai")
+        self.assertEqual(res.recommendations, [])
+        self.assertIn("PortLev", res.summary)
+        self.assertIn("סטודנט: שלום", captured["prompt"])
+        self.assertNotIn("super-secret-moodle-token", captured["prompt"])
 
 
 try:

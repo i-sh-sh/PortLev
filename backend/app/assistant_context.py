@@ -18,7 +18,16 @@ DEFAULT_COURSE_NAME = "קורס ללא שם"
 
 UrgencyLevel = Literal["critical", "urgent", "upcoming", "overdue", "no_due"]
 ResponseSource = Literal["ai", "fallback", "empty"]
-AssistantIntent = Literal["assignments", "schedule", "study"]
+AssistantIntent = Literal["assignments", "schedule", "study", "chat"]
+
+
+class ChatTurn(BaseModel):
+    """Sanitized prior chat turn for multi-turn conversation memory."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    role: Literal["user", "assistant"]
+    text: str = Field(min_length=1, max_length=1000)
 
 
 class AssignmentInput(BaseModel):
@@ -81,6 +90,7 @@ class AssistantRecommendRequest(BaseModel):
         le=20,
         validation_alias=AliasChoices("max_items", "maxItems"),
     )
+    history: list[ChatTurn] = Field(default_factory=list, max_length=12)
 
     @field_validator("question")
     @classmethod
