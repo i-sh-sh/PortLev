@@ -1,4 +1,4 @@
-<!-- AB#103: weekly calendar layout. Lesson rendering and week navigation are separate tasks. -->
+<!-- AB#103/104: weekly calendar and occurrence layout. Week navigation is a separate task. -->
 <script>
   import { onMount } from 'svelte';
   import { courseTitle } from '../lib/moodleSemester.js';
@@ -6,7 +6,7 @@
   import LessonEditor from '../components/LessonEditor.svelte';
   import { apiGet } from '../lib/api.js';
   import { session } from '../lib/session.svelte.js';
-  import { currentSunday, lessonDay, blockPosition } from '../lib/scheduleLessons.js';
+  import { currentSunday, lessonDay, layoutLessons } from '../lib/scheduleLessons.js';
   import { getCurrentWeekday, getInitialScheduleHour, SCHEDULE_HOUR_HEIGHT, getScheduleEndHour } from '../lib/scheduleDates.js';
 
   let { lessons = null, weekStart = '' } = $props();
@@ -23,6 +23,7 @@
   let editingLesson = $state(null);
   let active = false;
   let displayed = $derived(lessons ?? loaded ?? []);
+  let placed = $derived(layoutLessons(displayed));
   let firstHour = $derived(getInitialScheduleHour(displayed));
   let lastHour = $derived(getScheduleEndHour(displayed));
   let hours = $derived(Array.from({ length: lastHour - firstHour + 1 }, (_, index) => firstHour + index));
@@ -95,6 +96,7 @@
   {#if error}<p role="alert">{error} <button onclick={() => { refresh(); refreshCourses(); }}>נסה שוב</button></p>{/if}
   {#if !busy && !courses.length && !error}<p class="course-note">כדי להוסיף שיעור, <a href="#/moodle">בחרו וייבאו קורסים מ־Moodle</a>.</p>{/if}
   {#if busy}<p role="status">טוען מערכת שעות…</p>{/if}
+  {#if !busy && !error && !displayed.length}<p class="empty-note">אין שיעורים במערכת לשבוע זה.</p>{/if}
   {#if selectedDay !== null}
     <LessonEditor day={selectedDay} dayName={days[selectedDay]} {courses} hour={selectedHour} onAdded={added} onClose={() => { selectedDay = null; }} />
   {/if}
@@ -126,10 +128,9 @@
               <th scope="row" class="hour-label" dir="ltr">{formatHour(hour)}</th>
               {#each days as day, index (day)}
                 <td class:current-day={index === today}>
-                  {#each displayed.filter(l => lessonDay(l) === index && blockPosition(l).hour === hour) as lesson (lesson.id)}
-                    {@const position = blockPosition(lesson)}
-                    <button type="button" class="lesson-block" onclick={() => { editingLesson = lesson; }} aria-label={`עריכת ${courseTitle({ fullname: lesson.course_name })}, ${lesson.start_time}–${lesson.end_time}`} style:top={`${position.top}px`} style:height={`${position.height}px`} style:background={/^#[0-9a-f]{6}$/i.test(lesson.color ?? '') ? lesson.color : '#E4EDF9'} title={`לחצו לעריכה · ${courseTitle({ fullname: lesson.course_name })}${lesson.room ? ` · בניין: ${lesson.room}` : ''}`}>
-                      <ScheduleLessonContent name={courseTitle({ fullname: lesson.course_name })} room={lesson.room} kind={lesson.lesson_type} />
+                  {#each placed.filter(item => lessonDay(item.lesson) === index && item.position.hour === hour) as { lesson, position, column, columns } (`${lesson.id}:${lesson.date}`)}
+                    <button type="button" class="lesson-block" onclick={() => { editingLesson = lesson; }} aria-label={`עריכת ${courseTitle({ fullname: lesson.course_name })}, ${lesson.start_time}–${lesson.end_time}`} style:top={`${position.top}px`} style:height={`${position.height}px`} style:inset-inline-start={`calc(100% * ${column} / ${columns} + 4px)`} style:width={`calc(100% / ${columns} - 8px)`} style:background={/^#[0-9a-f]{6}$/i.test(lesson.color ?? '') ? lesson.color : '#E4EDF9'} title={`לחצו לעריכה · ${courseTitle({ fullname: lesson.course_name })} · ${lesson.start_time}–${lesson.end_time}${lesson.room ? ` · בניין: ${lesson.room}` : ''}`}>
+                      <ScheduleLessonContent name={courseTitle({ fullname: lesson.course_name })} room={lesson.room} kind={lesson.lesson_type} startTime={lesson.start_time} endTime={lesson.end_time} />
                     </button>
                   {/each}
                   {#if choosing && index < 6}<button class="day-target" aria-label={`בחירת יום ${day}, שעה ${formatHour(hour)}`} onclick={() => choose(index, hour)}></button>{/if}
@@ -161,12 +162,13 @@
   [role=alert] { color: var(--danger); margin-bottom: 10px; }
   [role=alert] button, .course-note a { text-decoration: underline; }
   .course-note { font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+  .empty-note { color: var(--muted); margin-bottom: 12px; }
   .choose-heading { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 100%; background: #204d3e18; color: var(--green); }
   .plus { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: white; font-size: 20px; box-shadow: 0 2px 8px #204d3e20; }
   .day-target { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; background: #203b3026; transition: background .15s; }
   .day-target:hover { background: #204d3e44; box-shadow: inset 0 0 0 2px #204d3e66; }
-  .lesson-block { position: absolute; inset-inline: 4px; z-index: 2; border-radius: 8px; border-inline-start: 3px solid #204d3e33; overflow: hidden; color: var(--ink); box-shadow: 0 2px 4px #203b300a; }
-  .lesson-block { width: calc(100% - 8px); padding: 0; text-align: start; cursor: pointer; }
+  .lesson-block { position: absolute; z-index: 2; border-radius: 8px; border-inline-start: 3px solid #204d3e33; overflow: hidden; color: var(--ink); box-shadow: 0 2px 4px #203b300a; }
+  .lesson-block { padding: 0; text-align: start; cursor: pointer; }
   .lesson-block:hover { filter: brightness(.97); box-shadow: 0 3px 9px #203b3022; }
   .lesson-block:focus-visible { outline: 3px solid var(--green); outline-offset: -3px; }
   .calendar { overflow: hidden; min-width: 0; }
