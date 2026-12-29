@@ -4,7 +4,8 @@ from datetime import datetime
 
 import pytest
 
-from app import ai_client, assistant_ranking, schedule_service
+from app import assistant_ranking, schedule_service
+from app.assistant_schedule import _clean_course_title
 from app.schedule_store import ScheduleStore
 from tests.test_schedule_edit import create, edit
 from tests.test_schedule_routes import HEADERS, client, db, payload
@@ -26,6 +27,7 @@ class SundayMorning(datetime):
 def lesson_ids(db, monkeypatch):
     """Same course and day, different hours and rooms."""
     monkeypatch.setattr(schedule_service, 'get_db', lambda: db)
+    monkeypatch.setattr('app.routers.assistant.get_db', lambda: db, raising=False)  # used from AB#213 on
     for module in ('routers.schedule', 'assistant_schedule', 'assistant_study'):
         monkeypatch.setattr(f'app.{module}.datetime', SundayMorning)
     course = {'moodleSelectedCourses': [{'id': 42, 'fullname': '151111.2.5787 - אלגוריתמים'}]}
@@ -56,6 +58,17 @@ def card(lesson_id, course_name, start_time, end_time, room):
 
 def window(answer):
     return answer['study']['start_time'], answer['study']['end_time']
+
+
+@pytest.mark.parametrize('name, shown', [
+    ('151111.2.5787 - אלגוריתמים', 'אלגוריתמים'),
+    ('151111.2.5787 – אלגוריתמים', 'אלגוריתמים'),
+    ('151111.2.5787 אלגוריתמים', 'אלגוריתמים'),
+    ('151111 - אלגוריתמים', '151111 - אלגוריתמים'),
+    ('אלגו 2 - עם דני', 'אלגו 2 - עם דני'),
+])
+def test_only_a_full_moodle_course_code_is_removed(name, shown):
+    assert _clean_course_title(name) == shown
 
 
 def test_the_same_question_returns_each_student_only_their_own_lesson(lesson_ids):
@@ -121,13 +134,10 @@ def test_an_edit_during_a_request_never_mixes_old_and_new_data(lesson_ids, monke
 
 
 def test_schedule_data_never_enters_the_assistant_cache(lesson_ids, monkeypatch):
-    def no_ai():
-        raise ai_client.AIClientError('AI is disabled in this test')
-
     cache = {}
     monkeypatch.setattr(assistant_ranking, '_RECOMMEND_CACHE', cache)
-    monkeypatch.setattr(ai_client, 'load_ai_settings', no_ai)
-    assignments = [{'id': 1, 'name': 'תרגיל 1', 'status': 'new'}]
+    monkeypatch.setenv('AI_PROVIDER', 'mock')
+    assignments = [{'id': 1, 'name': 'תרגיל 1', 'courseId': 42, 'status': 'new'}]
     ask(LESSONS, assignments=assignments)
     ask(STUDY, assignments=assignments)
     assert cache == {}
