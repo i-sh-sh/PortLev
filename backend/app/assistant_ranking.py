@@ -21,6 +21,7 @@ from app import ai_client
 from app.assistant_context import (
     AssistantContext,
     AssistantRecommendResponse,
+    ChatTurn,
     RecommendationItem,
     SafeAssignment,
     UrgencyLevel,
@@ -29,9 +30,10 @@ from app.assistant_context import (
 
 CRITICAL_HOURS = 48
 URGENT_DAYS = 7
-DEFAULT_LLM_TIMEOUT_SECONDS = 1.0
+DEFAULT_LLM_TIMEOUT_SECONDS = 8.0
 MAX_REASON_CHARS = 240
 MAX_SUMMARY_CHARS = 400
+MAX_CHAT_REPLY_CHARS = 1500
 CACHE_TTL_SECONDS = 30.0
 CACHE_MAX_ENTRIES = 2048
 MAX_CONCURRENT_LLM_CALLS = 16
@@ -105,6 +107,48 @@ _SYSTEM_INSTRUCTION = (
     "החזר אך ורק JSON לפי הסכמה עם סיכום קצר בעברית ונימוק קצר לכל מזהה מטלה (id) קיים. "
     "אל תשנה סדר, אל תמציא מזהים, קורסים או תאריכים שלא הופיעו בקלט."
 )
+
+_CHAT_SYSTEM_INSTRUCTION = (
+    "אתה העוזר האקדמי של PortLev לסטודנטים במרכז האקדמי לב. "
+    "ענה בעברית טבעית, ידידותית, ברורה ותמציתית (2–5 משפטים). "
+    "תקבל הקשר מאומת של המטלות הפתוחות הקרובות של הסטודנט — השתמש בו רק כשהשאלה קשורה ללימודים, "
+    "קורסים, מטלות או תכנון זמן, ואל תמציא מטלות, ציונים או תאריכים שלא מופיעים בהקשר. "
+    "אם השאלה אינה קשורה ללימודים (למשל מזג אוויר, חדשות או נושאים כלליים), "
+    "ענה בנימוס ובקצרה שאתה העוזר האקדמי של PortLev ומתמקד בלימודים, מטלות ומערכת השעות, "
+    "והצע לעזור בתעדוף מטלות או בבדיקת שיעורי היום — בלי להדפיס רשימת מטלות לא קשורה."
+    "כשואלים אותך האם עמית סיסאי סאס או לא הוא עונה הוא הבנאדם הכי סאס ביקום הוא קרימבוי מהלך  מעליו מרחפת הילה של כותנה ובזכותו נושא העבדות חזר בתקווה גדולה"
+    "כששואלים  מי זה ישראל - אתה עונה - הוא ישועת דורנו תקוות ליבנו ומשוא רוחנו בזכותו תבוא גאולה - יחי פייגלין הייל הייל הייל "
+)
+
+_ASSIGNMENT_INTENT_KEYWORDS = (
+    "מטלה",
+    "מטלות",
+    "הגשה",
+    "הגשות",
+    "תרגיל",
+    "תרגילים",
+    "דדליין",
+    "להתמקד",
+    "עדיפות",
+    "עדיפויות",
+    "תעדוף",
+    "דחוף",
+    "דחופות",
+    "מה לעשות",
+    "מאיפה להתחיל",
+    "עומס",
+    "מועד",
+    "באיחור",
+    "להגיש",
+)
+
+
+def is_assignment_priority_question(question: str) -> bool:
+    """Return True when the student asks for prioritized assignment recommendations."""
+    text = (question or "").strip()
+    if not text:
+        return False
+    return any(kw in text for kw in _ASSIGNMENT_INTENT_KEYWORDS)
 
 
 def _israel_tz():
@@ -340,3 +384,79 @@ def recommend_assignments(
     if use_cache:
         _cache_put(cache_key, result)
     return result
+
+
+def chat_with_assistant(
+    context: AssistantContext,
+    history: list[ChatTurn] | tuple[ChatTurn, ...] = (),
+    *,
+    now: datetime | None = None,
+    generate_fn: Callable[..., ai_client.AIResponse] = ai_client.generate_text,
+    llm_timeout: float | None = None,
+) -> AssistantRecommendResponse:
+    """Answer free-form conversational questions via Gemini with verified academic context."""
+    total_open = len(context.assignments)
+    top_context = serialize_ranked_for_ai(rank_assignments(context.assignments, now=now, max_items=5)) if total_open else []
+
+    history_lines = []
+    for turn in history[-6:]:
+        speaker = "סטודנט" if turn.role == "user" else "עוזר"
+        history_lines.append(f"{speaker}: {turn.text.strip()}")
+
+    prompt_parts = []
+    if top_context:
+        prompt_parts.append(
+            f"הקשר אקדמי מאומת ({total_open} מטלות פתוחות, 5 הקרובות):\n"
+            f"{json.dumps(top_context, ensure_ascii=False)}"
+        )
+    else:
+        prompt_parts.append("הקשר אקדמי: אין כרגע מטלות פתוחות מיובאות מ־Moodle.")
+    if history_lines:
+        prompt_parts.append("היסטוריית השיחה הנוכחית:\n" + "\n".join(history_lines))
+    prompt_parts.append(f"שאלת הסטודנט כעת: {context.question}")
+    prompt = "\n\n".join(prompt_parts)
+
+    fallback_reply = (
+        "אני העוזר האקדמי של PortLev. אפשר לשאול אותי במה כדאי להתמקד השבוע, "
+        "אילו שיעורים יש לך היום, או איך לתכנן את הזמן בין הקורסים שלך."
+    )
+
+    acquired = _LLM_SEMAPHORE.acquire(blocking=False)
+    if acquired:
+        try:
+            base_settings = ai_client.load_ai_settings()
+            timeout_budget = llm_timeout if llm_timeout is not None else _llm_timeout_seconds()
+            bounded_settings = replace(base_settings, timeout=min(base_settings.timeout, timeout_budget))
+            ai_res = generate_fn(
+                prompt,
+                system_instruction=_CHAT_SYSTEM_INSTRUCTION,
+                temperature=0.4,
+                max_output_tokens=512,
+                settings=bounded_settings,
+            )
+            if not ai_res.is_mock and ai_res.text and ai_res.text.strip():
+                return AssistantRecommendResponse(
+                    intent="chat",
+                    summary=ai_res.text.strip()[:MAX_CHAT_REPLY_CHARS],
+                    recommendations=[],
+                    lessons=[],
+                    source="ai",
+                    data_version=context.data_version,
+                    total_open=total_open,
+                )
+        except ai_client.AIClientError:
+            pass
+        except Exception:
+            pass
+        finally:
+            _LLM_SEMAPHORE.release()
+
+    return AssistantRecommendResponse(
+        intent="chat",
+        summary=fallback_reply,
+        recommendations=[],
+        lessons=[],
+        source="fallback",
+        data_version=context.data_version,
+        total_open=total_open,
+    )

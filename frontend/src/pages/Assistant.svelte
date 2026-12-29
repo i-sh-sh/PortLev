@@ -132,36 +132,41 @@
             </article>
           {:else}
             <article class="bubble bot">
-              <p class="summary">{msg.summary}</p>
-              {#if msg.study}
-                <!-- AB#191: the recommended study time; the assignment card below comes from the list -->
-                <div class="study-card">
-                  <div class="lesson-top">
-                    <span class="lesson-time">
-                      <Icon name="clock" size={14} />
-                      <bdi dir="ltr">{msg.study.start_time}–{msg.study.end_time}</bdi>
-                    </span>
-                    <div class="lesson-title">
-                      <strong>{msg.study.weekday_label}</strong>
-                      <small><bdi dir="ltr">{msg.study.date_display}</bdi></small>
+              <p class="summary" class:chat-reply={msg.intent === 'chat'}>{msg.summary}</p>
+              {#if msg.intent === 'chat'}
+                {#if msg.source === 'ai'}
+                  <span class="ai-tag"><Icon name="sparkles" size={12} /> Gemini AI</span>
+                {/if}
+              {:else}
+                {#if msg.study}
+                  <!-- AB#191: the recommended study time; the assignment card below comes from the list -->
+                  <div class="study-card">
+                    <div class="lesson-top">
+                      <span class="lesson-time">
+                        <Icon name="clock" size={14} />
+                        <bdi dir="ltr">{msg.study.start_time}–{msg.study.end_time}</bdi>
+                      </span>
+                      <div class="lesson-title">
+                        <strong>{msg.study.weekday_label}</strong>
+                        <small><bdi dir="ltr">{msg.study.date_display}</bdi></small>
+                      </div>
+                      <span class="pill upcoming">{msg.study.duration_display}</span>
                     </div>
-                    <span class="pill upcoming">{msg.study.duration_display}</span>
+                    <p class="study-plan">
+                      הצעה ללימוד:
+                      {#each msg.study.sessions as session, index (session.start_time)}
+                        {index ? ', הפסקה, ' : ''}<bdi dir="ltr">{session.start_time}–{session.end_time}</bdi>
+                      {/each}
+                    </p>
                   </div>
+                {/if}
+                {#if msg.scheduleIsEmpty}
                   <p class="study-plan">
-                    הצעה ללימוד:
-                    {#each msg.study.sessions as session, index (session.start_time)}
-                      {index ? ', הפסקה, ' : ''}<bdi dir="ltr">{session.start_time}–{session.end_time}</bdi>
-                    {/each}
+                    לא מצאתי שיעורים במערכת שלך לימים האלה, לכן כל השעות נחשבו פנויות.
+                    <a class="connect-link" href="#/schedule">הוספת שיעורים</a>
                   </p>
-                </div>
-              {/if}
-              {#if msg.scheduleIsEmpty}
-                <p class="study-plan">
-                  לא מצאתי שיעורים במערכת שלך לימים האלה, לכן כל השעות נחשבו פנויות.
-                  <a class="connect-link" href="#/schedule">הוספת שיעורים</a>
-                </p>
-              {/if}
-              {#if msg.intent === 'schedule'}
+                {/if}
+                {#if msg.intent === 'schedule'}
                 {#if msg.lessons.length}
                   <ol class="lesson-list">
                     {#each msg.lessons as lesson (`${lesson.id}-${lesson.date}-${lesson.start_time}`)}
@@ -226,6 +231,7 @@
                   <Icon name="link" size={14} />
                   חיבור ל־Moodle לייבוא מטלות
                 </a>
+              {/if}
               {/if}
             </article>
           {/if}
@@ -368,6 +374,19 @@
     color: var(--ink);
   }
   .summary { font-weight: 600; line-height: 1.55; }
+  .summary.chat-reply { font-weight: 400; white-space: pre-line; }
+  .ai-tag {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--green);
+    background: var(--green-tint);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
 
   .rec-list { list-style: none; display: grid; gap: 10px; padding: 0; margin: 0; }
   .rec-card {

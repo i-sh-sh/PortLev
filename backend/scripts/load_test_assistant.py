@@ -18,8 +18,8 @@ from pathlib import Path
 import sys
 import time
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "backend"))
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BACKEND_DIR))
 
 from app import ai_client  # noqa: E402
 from app.assistant_context import AssistantRecommendRequest, build_assignment_context  # noqa: E402
