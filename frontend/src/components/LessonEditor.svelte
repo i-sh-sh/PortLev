@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
-  import { apiPost, apiPatch } from '../lib/api.js';
+  import { apiPost, apiPatch, apiDelete } from '../lib/api.js';
+  import { courseTitle } from '../lib/moodleSemester.js';
   import { editableValues, lessonChanges } from '../lib/scheduleEditing.js';
   import { remainingConflicts } from '../lib/scheduleConflicts.js';
   import { session } from '../lib/session.svelte.js';
@@ -15,6 +16,7 @@
   let kind = $state('lecture');
   let room = $state('');
   let busy = $state(false);
+  let confirmingDelete = $state(false);
   let error = $state('');
   let conflicts = $state([]);
   let visibleConflicts = $derived(remainingConflicts(conflicts, start, end));
@@ -48,7 +50,7 @@
   });
   async function save(event) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || confirmingDelete) return;
     if (start >= end) { error = 'שעת הסיום צריכה להיות אחרי שעת ההתחלה.'; return; }
     const changes = lesson ? lessonChanges(original, { course_name: courseName, start_time: start, end_time: end, room }) : null;
     if (changes && !Object.keys(changes).length) { onClose(); return; }
@@ -71,11 +73,29 @@
       }
     } finally { busy = false; }
   }
+  async function removeLesson() {
+    if (busy || !lesson || !confirmingDelete) return;
+    busy = true;
+    error = '';
+    try {
+      await apiDelete(`/api/schedule/lessons/${encodeURIComponent(lesson.id)}?scope=series`);
+      if (active && session.user?.uid === uid) onAdded();
+    } catch (e) {
+      if (active) error = e.status === 404 ? e.message : 'לא ניתן למחוק את השיעור. נסו שוב.';
+    } finally { busy = false; }
+  }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby="lesson-title" oncancel={e => { if (busy) e.preventDefault(); else onClose(); }}>
+<dialog bind:this={dialog} aria-labelledby="lesson-title" aria-describedby={confirmingDelete ? 'lesson-delete-description' : undefined} oncancel={e => { if (busy) e.preventDefault(); else onClose(); }}>
   <form onsubmit={save}>
-    <div class="modal-heading"><h2 id="lesson-title">{lesson ? 'עריכת שיעור' : `שיעור חדש ביום ${dayName}`}</h2><button type="button" class="close" aria-label="סגירה" disabled={busy} onclick={onClose}>×</button></div>
+    <div class="modal-heading"><h2 id="lesson-title">{confirmingDelete ? 'מחיקת שיעור?' : lesson ? 'עריכת שיעור' : `שיעור חדש ביום ${dayName}`}</h2><button type="button" class="close" aria-label="סגירה" disabled={busy} onclick={onClose}>×</button></div>
+    {#if confirmingDelete}
+      <div class="delete-confirmation">
+        <strong>{courseTitle({ fullname: lesson.course_name })}</strong>
+        <p id="lesson-delete-description">השיעור יוסר מהמערכת הקבועה שלך. שיעורים אחרים של אותו קורס יישארו במערכת.</p>
+      </div>
+      <div class="actions"><button type="button" class="confirm-delete" disabled={busy} onclick={removeLesson}>{busy ? 'מוחק…' : 'כן, למחוק את השיעור'}</button><button type="button" disabled={busy} onclick={() => { confirmingDelete = false; error = ''; }}>חזרה לעריכה</button></div>
+    {:else}
     {#if lesson}
       <label>שם הקורס<input bind:value={courseName} maxlength="500" required disabled={busy} /></label>
     {:else}
@@ -94,8 +114,10 @@
         <span>בחרו שעות אחרות ונסו לשמור שוב.</span>
       </div>
     {/if}
-    {#if error}<p role="alert">{error}</p>{/if}
     <div class="actions"><button class="btn-primary" disabled={busy || (lesson ? !courseName.trim() : !courseId || !room.trim())}>{busy ? 'שומר…' : lesson ? 'שמירת שינויים' : 'הוסף שיעור'}</button><button type="button" onclick={onClose} disabled={busy}>ביטול</button></div>
+    {#if lesson}<div class="delete-section"><button type="button" class="delete-lesson" disabled={busy} onclick={() => { confirmingDelete = true; error = ''; }}>מחיקת שיעור</button></div>{/if}
+    {/if}
+    {#if error}<p role="alert">{error}</p>{/if}
   </form>
 </dialog>
 <style>
@@ -111,6 +133,12 @@
   .times { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .actions { display: flex; align-items: center; gap: 16px; }
   .actions .btn-primary { padding: 10px 20px; }
+  .delete-section { border-top: 1px solid var(--line); padding-top: 12px; }
+  .delete-lesson { color: var(--danger); font-size: 13px; padding: 4px 0; }
+  .delete-lesson:hover { text-decoration: underline; }
+  .delete-confirmation { display: grid; gap: 8px; padding: 14px; background: #fff5f3; border-radius: 10px; }
+  .delete-confirmation p { line-height: 1.6; }
+  .confirm-delete { padding: 10px 14px; border-radius: 9px; background: var(--danger); color: white; font-size: 13px; }
   input[aria-invalid="true"] { border-color: var(--danger); }
   .conflict-panel { padding: 12px; border: 1px solid #efc4c4; border-radius: 10px; background: #fff5f3; font-size: 13px; }
   .conflict-panel ul { margin: 8px 0; padding-inline-start: 20px; }

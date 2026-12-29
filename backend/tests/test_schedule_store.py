@@ -35,9 +35,13 @@ class FakeFirestore:
         writes = []
         batch.create.side_effect = lambda ref, data: writes.append((ref.path, data, False))
         batch.set.side_effect = lambda ref, data, merge=False: writes.append((ref.path, data, merge))
+        batch.delete.side_effect = lambda ref: writes.append((ref.path, None, False))
 
         def commit():
             for path, data, merge in writes:
+                if data is None:
+                    self.records.pop(path, None)
+                    continue
                 previous = self.records.get(path, {}) if merge else {}
                 self.records[path] = {**previous, **data}
 
@@ -62,6 +66,8 @@ class FakeCollection:
     def stream(self, *, transaction=None):
         def matches(data):
             for field, operator, value in self.filters:
+                if operator == "==" and data.get(field) != value:
+                    return False
                 if operator == ">=" and data[field] < value:
                     return False
                 if operator == "<=" and data[field] > value:

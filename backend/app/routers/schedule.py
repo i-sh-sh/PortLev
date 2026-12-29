@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from google.cloud import firestore
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
@@ -14,6 +14,7 @@ from app.firebase import CurrentUser, get_db
 from app.schedule_models import LessonDefinition, OccurrenceException
 from app.schedule_store import ScheduleStore, StoredLesson
 from app.schedule_conflicts import definition_conflicts
+from app.schedule_cleanup import run_schedule_cleanup
 
 router = APIRouter(prefix='/api/schedule', tags=['schedule'])
 PASTELS = ['#E4EDF9', '#EDE5F5', '#F9E9DA', '#DDEFE8', '#F5E1E7', '#EDEFCF']
@@ -74,13 +75,14 @@ def courses(user: CurrentUser, response: Response):
 
 
 @router.get('')
-def weekly_schedule(week_start: date, user: CurrentUser, response: Response):
+def weekly_schedule(week_start: date, user: CurrentUser, response: Response, background_tasks: BackgroundTasks):
     response.headers['Cache-Control'] = 'no-store'
     if week_start.weekday() != 6 or week_start > date(9999, 12, 24):
         raise HTTPException(422, 'יש לבחור תאריך של יום ראשון.')
     end = week_start + timedelta(days=6)
     try:
-        snapshot = ScheduleStore(get_db(), user.uid).read_snapshot(week_start.isoformat(), end.isoformat())
+        db = get_db()
+        snapshot = ScheduleStore(db, user.uid).read_snapshot(week_start.isoformat(), end.isoformat())
         exceptions = {(e.lesson_id, e.date): e for e in snapshot.exceptions}
         result = []
         for stored in snapshot.lessons:
@@ -99,6 +101,7 @@ def weekly_schedule(week_start: date, user: CurrentUser, response: Response):
                 lesson = exception.apply_to(lesson)
             result.append(dict(id=stored.id, date=occurrence.isoformat(), series_values=series_values, **lesson.to_dict()))
         result.sort(key=lambda lesson: (lesson['date'], lesson['start_time']))
+        background_tasks.add_task(run_schedule_cleanup, db, user.uid)
         return {'week_start': week_start.isoformat(), 'week_end': end.isoformat(),
                 'schedule_version': snapshot.schedule_version, 'lessons': result}
     except Exception:
@@ -233,3 +236,35 @@ def edit_lesson(lesson_id: str, request: LessonChanges, user: CurrentUser,
         raise
     except Exception:
         raise HTTPException(503, 'לא ניתן לשמור את השינויים כרגע. נסו שוב.') from None
+
+
+@router.delete('/lessons/{lesson_id}', status_code=204)
+def delete_lesson(lesson_id: str, user: CurrentUser,
+                  scope: Literal['series'] = 'series',
+                  occurrence_date: date | None = Query(default=None, alias='date')):
+    # The UI manages a permanent weekly template, not individual dates.
+    if occurrence_date is not None:
+        raise HTTPException(422, 'מחיקת שיעור חלה על השיעור הקבוע; אין לשלוח תאריך.')
+    try:
+        db = get_db()
+        store = ScheduleStore(db, user.uid)
+        document = store.lessons.document(lesson_id)
+
+        @firestore.transactional
+        def remove(transaction):
+            store.get_version(transaction=transaction)
+            snapshot = document.get(transaction=transaction)
+            if not snapshot.exists:
+                raise HTTPException(404, 'השיעור לא נמצא במערכת שלך.')
+            if snapshot.to_dict().get('is_deleted', False):
+                # A retry after a lost response must not fail or change the version again.
+                return
+            transaction.set(document, {'is_deleted': True}, merge=True)
+            transaction.set(store.metadata, {'schedule_version': uuid4().hex}, merge=True)
+
+        remove(db.transaction())
+        return Response(status_code=204, headers={'Cache-Control': 'no-store'})
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, 'לא ניתן למחוק את השיעור כרגע. נסו שוב.') from None
