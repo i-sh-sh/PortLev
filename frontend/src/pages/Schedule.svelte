@@ -1,28 +1,78 @@
 <!-- AB#103: weekly calendar layout. Lesson rendering and week navigation are separate tasks. -->
 <script>
-  import { getCurrentWeekday, getInitialScheduleHour, SCHEDULE_START_HOUR, SCHEDULE_END_HOUR } from '../lib/scheduleDates.js';
+  import { onMount } from 'svelte';
+  import { courseTitle } from '../lib/moodleSemester.js';
+  import ScheduleLessonContent from '../components/ScheduleLessonContent.svelte';
+  import LessonEditor from '../components/LessonEditor.svelte';
+  import { apiGet } from '../lib/api.js';
+  import { session } from '../lib/session.svelte.js';
+  import { currentSunday, lessonDay, blockPosition } from '../lib/scheduleLessons.js';
+  import { getCurrentWeekday, getInitialScheduleHour, SCHEDULE_HOUR_HEIGHT, getScheduleEndHour } from '../lib/scheduleDates.js';
 
   let { lessons = null, weekStart = '' } = $props();
 
   const days = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
-  const hours = Array.from({ length: SCHEDULE_END_HOUR - SCHEDULE_START_HOUR + 1 }, (_, index) => SCHEDULE_START_HOUR + index);
+  const uid = session.user.uid;
+  let loaded = $state(null);
+  let courses = $state([]);
+  let busy = $state(true);
+  let error = $state('');
+  let choosing = $state(false);
+  let selectedDay = $state(null);
+  let selectedHour = $state(12);
+  let active = false;
+  let displayed = $derived(lessons ?? loaded ?? []);
+  let firstHour = $derived(getInitialScheduleHour(displayed));
+  let lastHour = $derived(getScheduleEndHour(displayed));
+  let hours = $derived(Array.from({ length: lastHour - firstHour + 1 }, (_, index) => firstHour + index));
+
+  async function refresh() {
+    busy = true;
+    error = '';
+    try {
+      const result = await apiGet(`/api/schedule?week_start=${weekStart || currentSunday()}`);
+      if (active && session.user?.uid === uid) loaded = result.lessons;
+    } catch { if (active) error = 'לא ניתן לטעון את מערכת השעות. נסו שוב.'; }
+    finally { if (active) busy = false; }
+  }
+  async function refreshCourses() {
+    try {
+      const result = await apiGet('/api/schedule/courses');
+      if (active && session.user?.uid === uid) courses = result.courses;
+    } catch { if (active) error = 'לא ניתן לטעון את הקורסים. נסו שוב.'; }
+  }
+  onMount(() => {
+    active = true;
+    void refresh();
+    void refreshCourses();
+    return () => { active = false; };
+  });
+  function choose(day, hour = 12) {
+    if (day === 6) return;
+    selectedHour = hour;
+    selectedDay = day;
+    choosing = false;
+  }
+  function added() {
+    selectedDay = null;
+    void refresh();
+  }
   const today = getCurrentWeekday();
   let calendarScroll = $state();
   let positionedWeek;
-  let positionedWithData = false;
+  let positionedHour;
 
   $effect(() => {
     const calendar = calendarScroll;
     const week = weekStart;
-    const weekLessons = lessons;
-    if (!calendar || (positionedWeek === week && (positionedWithData || weekLessons === null))) return;
-
+    const weekLessons = lessons ?? loaded;
     const initialHour = getInitialScheduleHour(weekLessons ?? []);
+    if (!calendar || (positionedWeek === week && positionedHour === initialHour)) return;
     const firstRow = calendar.querySelector('tbody tr');
     const initialRow = calendar.querySelector(`tbody tr[data-hour="${initialHour}"]`);
     calendar.scrollTop = initialRow.getBoundingClientRect().top - firstRow.getBoundingClientRect().top;
     positionedWeek = week;
-    positionedWithData = weekLessons !== null;
+    positionedHour = initialHour;
   });
 
   function formatHour(hour) {
@@ -33,19 +83,34 @@
 <section class="schedule-page" aria-labelledby="schedule-title">
   <header class="schedule-heading">
     <h1 id="schedule-title">מערכת השעות שלי</h1>
-    <p>השיעורים יוצגו כאן לאחר חיבור מערכת השעות.</p>
+    <p>השיעורים השבועיים שלך, במקום אחד.</p>
   </header>
 
+  <div class="schedule-toolbar">
+    {#if choosing}<span role="status">בחרו יום להוספת השיעור</span><button class="cancel-choice" onclick={() => { choosing = false; }}>ביטול</button>{/if}
+    <button class="btn-primary add-lesson" disabled={busy || !courses.length} onclick={() => { choosing = !choosing; }}>+ הוספת שיעור</button>
+  </div>
+  {#if error}<p role="alert">{error} <button onclick={() => { refresh(); refreshCourses(); }}>נסה שוב</button></p>{/if}
+  {#if !busy && !courses.length && !error}<p class="course-note">כדי להוסיף שיעור, <a href="#/moodle">בחרו וייבאו קורסים מ־Moodle</a>.</p>{/if}
+  {#if busy}<p role="status">טוען מערכת שעות…</p>{/if}
+  {#if selectedDay !== null}
+    <LessonEditor day={selectedDay} dayName={days[selectedDay]} {courses} hour={selectedHour} onAdded={added} onClose={() => { selectedDay = null; }} />
+  {/if}
   <div class="card calendar">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard users must be able to focus and scroll the calendar) -->
     <div class="calendar-scroll" bind:this={calendarScroll} role="region" aria-label="לוח שבועי, ניתן לגלילה אנכית ואופקית" tabindex="0">
-      <table class="week-grid" aria-label="מערכת שעות שבועית">
+      <table style={`--hour-height: ${SCHEDULE_HOUR_HEIGHT}px`} class="week-grid" aria-label="מערכת שעות שבועית">
         <thead>
           <tr>
             <th scope="col" class="time-heading">שעה</th>
             {#each days as day, index (day)}
               <th scope="col" class:current-day={index === today} aria-current={index === today ? 'date' : undefined}>
-                {day}
-                {#if index === today}<span class="today-label">היום</span>{/if}
+                {#if choosing && index < 6}
+                  <button class="choose-heading" onclick={() => choose(index)} aria-label={`הוספת שיעור ביום ${day}`}>{day}<span class="plus">+</span></button>
+                {:else}
+                  {day}
+                  {#if index === today}<span class="today-label">היום</span>{/if}
+                {/if}
               </th>
             {/each}
           </tr>
@@ -55,7 +120,15 @@
             <tr data-hour={hour}>
               <th scope="row" class="hour-label" dir="ltr">{formatHour(hour)}</th>
               {#each days as day, index (day)}
-                <td class:current-day={index === today}></td>
+                <td class:current-day={index === today}>
+                  {#each displayed.filter(l => lessonDay(l) === index && blockPosition(l).hour === hour) as lesson (lesson.id)}
+                    {@const position = blockPosition(lesson)}
+                    <div class="lesson-block" style:top={`${position.top}px`} style:height={`${position.height}px`} style:background={/^#[0-9a-f]{6}$/i.test(lesson.color ?? '') ? lesson.color : '#E4EDF9'} title={`${courseTitle({ fullname: lesson.course_name })}${lesson.room ? ` · בניין: ${lesson.room}` : ''}`}>
+                      <ScheduleLessonContent name={courseTitle({ fullname: lesson.course_name })} room={lesson.room} kind={lesson.lesson_type} />
+                    </div>
+                  {/each}
+                  {#if choosing && index < 6}<button class="day-target" aria-label={`בחירת יום ${day}, שעה ${formatHour(hour)}`} onclick={() => choose(index, hour)}></button>{/if}
+                </td>
               {/each}
             </tr>
           {/each}
@@ -77,6 +150,17 @@
   .schedule-heading h1 { font-size: 26px; font-weight: 800; color: var(--ink); }
   .schedule-heading p { margin-top: 4px; color: var(--muted); font-size: 14px; }
 
+  .schedule-toolbar { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-bottom: 12px; color: var(--muted); font-size: 14px; }
+  .add-lesson { min-height: 38px; padding: 8px 16px; font-size: 14px; }
+  .cancel-choice { text-decoration: underline; }
+  [role=alert] { color: var(--danger); margin-bottom: 10px; }
+  [role=alert] button, .course-note a { text-decoration: underline; }
+  .course-note { font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+  .choose-heading { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 100%; background: #204d3e18; color: var(--green); }
+  .plus { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: white; font-size: 20px; box-shadow: 0 2px 8px #204d3e20; }
+  .day-target { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; background: #203b3026; transition: background .15s; }
+  .day-target:hover { background: #204d3e44; box-shadow: inset 0 0 0 2px #204d3e66; }
+  .lesson-block { position: absolute; inset-inline: 4px; z-index: 2; border-radius: 8px; border-inline-start: 3px solid #204d3e33; overflow: hidden; color: var(--ink); box-shadow: 0 2px 4px #203b300a; }
   .calendar { overflow: hidden; min-width: 0; }
   .calendar-scroll {
     overflow: auto;
@@ -86,7 +170,6 @@
   .calendar-scroll:focus-visible { outline: 3px solid #89b79d; outline-offset: -3px; }
 
   .week-grid {
-    --hour-height: 44px;
     width: 100%;
     min-width: 760px;
     table-layout: fixed;
@@ -99,7 +182,7 @@
   thead th {
     position: sticky;
     top: 0;
-    z-index: 1;
+    z-index: 5;
     height: 58px;
     font-size: 14px;
     font-weight: 700;
@@ -109,6 +192,7 @@
     text-align: center;
   }
   .time-heading, .hour-label { width: 66px; }
+  tbody td { position: relative; padding: 0; }
   tbody td, tbody th {
     height: var(--hour-height);
     border-bottom: 1px solid var(--line);
