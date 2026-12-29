@@ -17,8 +17,8 @@ from app.assistant_schedule import (
     detect_schedule_query,
 )
 from app.assistant_study import detect_study_query, recommend_study_time
-from app.firebase import CurrentUser, get_db
-from app.schedule_store import ScheduleStore
+from app.firebase import CurrentUser
+from app.schedule_service import get_user_schedule
 
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
 
@@ -29,24 +29,28 @@ def recommend(
     user: CurrentUser,
     response: Response,
 ) -> AssistantRecommendResponse:
-    """Route study-window, schedule, prioritized assignment, or free-form academic chat questions."""
+    """Route study-window, schedule (via shared read service), prioritized assignment, or free-form chat questions."""
     response.headers["Cache-Control"] = "no-store"
 
     # Checked first: "free time between lessons" also contains the word "lessons".
     study_query = detect_study_query(body.question)
     if study_query is not None:
         context = build_assignment_context(user_uid=user.uid, request=body)
-        store = ScheduleStore(get_db(), user.uid)
         try:
-            return recommend_study_time(study_query, context, read_snapshot=store.read_snapshot)
+            return recommend_study_time(
+                study_query, context,
+                read_schedule=lambda start, end: get_user_schedule(user.uid, start, end),
+            )
         except ScheduleQueryError as exc:
             raise HTTPException(503, str(exc), headers={"Cache-Control": "no-store"}) from None
 
     schedule_query = detect_schedule_query(body.question)
     if schedule_query is not None:
-        store = ScheduleStore(get_db(), user.uid)
         try:
-            return answer_schedule_question(schedule_query, read_snapshot=store.read_snapshot)
+            return answer_schedule_question(
+                schedule_query,
+                read_schedule=lambda start, end: get_user_schedule(user.uid, start, end),
+            )
         except ScheduleQueryError as exc:
             raise HTTPException(503, str(exc), headers={"Cache-Control": "no-store"}) from None
 

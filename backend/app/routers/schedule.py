@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_v
 from app.firebase import CurrentUser, get_db
 from app.schedule_models import LessonDefinition, OccurrenceException
 from app.schedule_store import ScheduleStore, StoredLesson
+from app.schedule_service import get_user_schedule
 from app.schedule_conflicts import definition_conflicts
 from app.schedule_cleanup import run_schedule_cleanup
 
@@ -82,28 +83,10 @@ def weekly_schedule(week_start: date, user: CurrentUser, response: Response, bac
     end = week_start + timedelta(days=6)
     try:
         db = get_db()
-        snapshot = ScheduleStore(db, user.uid).read_snapshot(week_start.isoformat(), end.isoformat())
-        exceptions = {(e.lesson_id, e.date): e for e in snapshot.exceptions}
-        result = []
-        for stored in snapshot.lessons:
-            lesson = stored.lesson
-            series_values = {key: lesson.to_dict().get(key) for key in ('course_name', 'start_time', 'end_time', 'room')}
-            first = date.fromisoformat(lesson.first_date)
-            occurrence = week_start + timedelta(days=(first.weekday() + 1) % 7)
-            if not lesson.first_date <= occurrence.isoformat() <= lesson.until_date:
-                continue
-            if lesson.recurrence == 'once' and occurrence != first:
-                continue
-            exception = exceptions.get((stored.id, occurrence.isoformat()))
-            if exception:
-                if exception.is_cancelled:
-                    continue
-                lesson = exception.apply_to(lesson)
-            result.append(dict(id=stored.id, date=occurrence.isoformat(), series_values=series_values, **lesson.to_dict()))
-        result.sort(key=lambda lesson: (lesson['date'], lesson['start_time']))
+        result = get_user_schedule(user.uid, week_start, end, db=db)
         background_tasks.add_task(run_schedule_cleanup, db, user.uid)
         return {'week_start': week_start.isoformat(), 'week_end': end.isoformat(),
-                'schedule_version': snapshot.schedule_version, 'lessons': result}
+                'schedule_version': result.schedule_version, 'lessons': result.lessons}
     except Exception:
         raise HTTPException(503, 'לא ניתן לטעון את מערכת השעות. נסו שוב.') from None
 
