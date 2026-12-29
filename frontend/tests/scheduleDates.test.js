@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getCurrentWeekday, getInitialScheduleHour } from '../src/lib/scheduleDates.js';
+import { getCurrentWeekday, getInitialScheduleHour, getScheduleEndHour } from '../src/lib/scheduleDates.js';
 
 test('weekdays are indexed from Sunday to Saturday', () => {
   for (let day = 0; day < 7; day++) {
@@ -28,10 +28,20 @@ test('initial schedule scroll uses the earliest start time across the week, roun
   assert.equal(getInitialScheduleHour([{ start_time: '10:00' }]), 10);
 });
 
-test('an empty week opens at 09:00 and the display cannot start before 06:00', () => {
-  assert.equal(getInitialScheduleHour(), 9);
-  assert.equal(getInitialScheduleHour([]), 9);
-  assert.equal(getInitialScheduleHour([{ start_time: '05:30' }]), 6);
-  assert.equal(getInitialScheduleHour([{ start_time: '23:00' }]), 23);
-  assert.equal(getInitialScheduleHour([{ start_time: 'invalid' }]), 9);
+test('the grid starts at noon and expands upward only for earlier lessons', () => {
+  assert.equal(getInitialScheduleHour(), 12);
+  assert.equal(getInitialScheduleHour([]), 12);
+  assert.equal(getInitialScheduleHour([{ start_time: '05:30' }]), 5);
+  assert.equal(getInitialScheduleHour([{ start_time: '23:00' }]), 12);
+  assert.equal(getInitialScheduleHour([{ start_time: 'invalid' }]), 12);
+});
+
+
+test('the grid ends at 22:00 unless a later lesson needs more space', () => {
+  assert.equal(getScheduleEndHour(), 22);
+  assert.equal(getScheduleEndHour([{ end_time: '18:30' }]), 22);
+  assert.equal(getScheduleEndHour([{ end_time: '22:00' }]), 22);
+  assert.equal(getScheduleEndHour([{ end_time: '22:15' }]), 23);
+  assert.equal(getScheduleEndHour([{ end_time: '23:59' }, { end_time: '22:15' }]), 24);
+  assert.equal(getScheduleEndHour([{ end_time: 'invalid' }]), 22);
 });
