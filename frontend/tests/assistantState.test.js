@@ -15,9 +15,9 @@ const SNAPSHOT = {
   ],
 };
 
-test('quick questions expose assignment focus and today schedule actions', () => {
-  assert.equal(QUICK_QUESTIONS.length, 2);
-  assert.deepEqual(QUICK_QUESTIONS.map(q => q.id), ['focus-week', 'today-schedule']);
+test('quick questions expose assignment focus, today schedule and study time actions', () => {
+  assert.equal(QUICK_QUESTIONS.length, 3);
+  assert.deepEqual(QUICK_QUESTIONS.map(q => q.id), ['focus-week', 'today-schedule', 'study-time']);
   assert.ok(QUICK_QUESTIONS.every(q => q.question.length > 0));
 });
 
@@ -188,4 +188,16 @@ test('follow-up questions include prior conversation history and reset clears it
   ctrl.reset();
   await ctrl.ask('שאלה חדשה', SNAPSHOT);
   assert.equal(seenHistories[2].length, 0);
+});
+
+test('a study time answer keeps the free window and the assignment (AB#191)', async () => {
+  const study = { weekday_label: 'יום שלישי', start_time: '16:15', end_time: '19:15', sessions: [] };
+  const ctrl = createAssistantController(async () => ({
+    intent: 'study', summary: 'כדאי ללמוד ביום שלישי.', study, recommendations: [{ id: 1 }], schedule_is_empty: true,
+  }));
+  await ctrl.ask('מתי כדאי לי ללמוד השבוע?', SNAPSHOT);
+  const answer = ctrl.getState().messages.at(-1);
+  assert.deepEqual(answer.study, study);
+  assert.equal(answer.recommendations.length, 1);
+  assert.equal(answer.scheduleIsEmpty, true);
 });
