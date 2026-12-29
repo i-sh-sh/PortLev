@@ -133,6 +133,34 @@
           {:else}
             <article class="bubble bot">
               <p class="summary">{msg.summary}</p>
+              {#if msg.study}
+                <!-- AB#191: the recommended study time; the assignment card below comes from the list -->
+                <div class="study-card">
+                  <div class="lesson-top">
+                    <span class="lesson-time">
+                      <Icon name="clock" size={14} />
+                      <bdi dir="ltr">{msg.study.start_time}–{msg.study.end_time}</bdi>
+                    </span>
+                    <div class="lesson-title">
+                      <strong>{msg.study.weekday_label}</strong>
+                      <small><bdi dir="ltr">{msg.study.date_display}</bdi></small>
+                    </div>
+                    <span class="pill upcoming">{msg.study.duration_display}</span>
+                  </div>
+                  <p class="study-plan">
+                    הצעה ללימוד:
+                    {#each msg.study.sessions as session, index (session.start_time)}
+                      {index ? ', הפסקה, ' : ''}<bdi dir="ltr">{session.start_time}–{session.end_time}</bdi>
+                    {/each}
+                  </p>
+                </div>
+              {/if}
+              {#if msg.scheduleIsEmpty}
+                <p class="study-plan">
+                  לא מצאתי שיעורים במערכת שלך לימים האלה, לכן כל השעות נחשבו פנויות.
+                  <a class="connect-link" href="#/schedule">הוספת שיעורים</a>
+                </p>
+              {/if}
               {#if msg.intent === 'schedule'}
                 {#if msg.lessons.length}
                   <ol class="lesson-list">
@@ -411,6 +439,16 @@
   .lesson-title small { font-size: 12.5px; color: var(--muted); }
   .lesson-room { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); font-weight: 500; }
   .lesson-room.unknown { color: var(--muted); font-style: italic; }
+
+  .study-card {
+    background: #fff;
+    border: 1px solid var(--green);
+    border-radius: 12px;
+    padding: 12px 14px;
+    display: grid;
+    gap: 8px;
+  }
+  .study-plan { font-size: 13.5px; color: var(--ink); line-height: 1.5; }
 
   .loading-bubble {
     display: inline-flex;

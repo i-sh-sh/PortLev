@@ -18,7 +18,7 @@ DEFAULT_COURSE_NAME = "קורס ללא שם"
 
 UrgencyLevel = Literal["critical", "urgent", "upcoming", "overdue", "no_due"]
 ResponseSource = Literal["ai", "fallback", "empty"]
-AssistantIntent = Literal["assignments", "schedule"]
+AssistantIntent = Literal["assignments", "schedule", "study"]
 
 
 class AssignmentInput(BaseModel):
@@ -123,13 +123,35 @@ class ScheduleLessonItem(BaseModel):
     lesson_type: str | None = None
 
 
+class StudySession(BaseModel):
+    """One study session inside a free window (AB#191)."""
+
+    start_time: str
+    end_time: str
+
+
+class StudySlot(BaseModel):
+    """The recommended free window and how to split it into sessions (AB#191)."""
+
+    date: str
+    date_display: str
+    weekday_label: str
+    start_time: str
+    end_time: str
+    minutes: int
+    duration_display: str
+    sessions: list[StudySession]
+
+
 class AssistantRecommendResponse(BaseModel):
-    """Structured response returned by /api/assistant/recommend (assignments or schedule)."""
+    """Structured response returned by /api/assistant/recommend (assignments, schedule or study time)."""
 
     intent: AssistantIntent = "assignments"
     summary: str
     recommendations: list[RecommendationItem] = Field(default_factory=list)
     lessons: list[ScheduleLessonItem] = Field(default_factory=list)
+    study: StudySlot | None = None
+    schedule_is_empty: bool = False
     source: ResponseSource
     data_version: str
     total_open: int
