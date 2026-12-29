@@ -5,12 +5,14 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Response
+from fastapi.responses import JSONResponse
 from google.cloud import firestore
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from app.firebase import CurrentUser, get_db
 from app.schedule_models import LessonDefinition
-from app.schedule_store import ScheduleStore
+from app.schedule_store import ScheduleStore, StoredLesson
+from app.schedule_conflicts import definition_conflicts
 
 router = APIRouter(prefix='/api/schedule', tags=['schedule'])
 PASTELS = ['#E4EDF9', '#EDE5F5', '#F9E9DA', '#DDEFE8', '#F5E1E7', '#EDEFCF']
@@ -35,12 +37,6 @@ def selected_courses(profile):
     return [{'id': c['id'], 'fullname': c['fullname']}
             for c in profile.get('moodleSelectedCourses', [])]
 
-
-def overlaps(a, b):
-    if max(a.first_date, b.first_date) > min(a.until_date, b.until_date):
-        return False
-    weekday_matches = date.fromisoformat(a.first_date).weekday() == date.fromisoformat(b.first_date).weekday()
-    return weekday_matches and a.start_time < b.end_time and b.start_time < a.end_time
 
 
 @router.get('/courses')
@@ -98,7 +94,7 @@ def create_lesson(request: CreateRequest, user: CurrentUser, response: Response)
         if previous.exists:
             saved = previous.to_dict()
             if saved['payload'] != payload:
-                raise HTTPException(409, 'מזהה השמירה כבר שימש לפרטים אחרים.')
+                return {'code': 'request_id_reused', 'detail': 'מזהה השמירה כבר שימש לפרטים אחרים.'}, 409
             return saved['result'], 200
         profile = db.collection('users').document(user.uid).get(transaction=transaction).to_dict() or {}
         item = request.lessons[0]
@@ -125,8 +121,13 @@ def create_lesson(request: CreateRequest, user: CurrentUser, response: Response)
                 result = {'created_lesson_ids': [stored.id], 'skipped_duplicates': 1, 'schedule_version': version}
                 transaction.set(request_ref, {'payload': payload, 'result': result})
                 return result, 200
-            if overlaps(lesson, stored.lesson):
-                raise HTTPException(409, 'השעות חופפות לשיעור קיים באותו יום. בחרו שעות אחרות.')
+        exceptions = store.list_exceptions(lesson.first_date, lesson.until_date, transaction=transaction)
+        conflicts = definition_conflicts(StoredLesson(document.id, lesson), existing, exceptions)
+        if conflicts:
+            first = conflicts[0]
+            detail = f'השיעור חופף ל־{first.course_name} בתאריך {date.fromisoformat(first.date).strftime("%d.%m.%Y")} בשעות {first.start_time}–{first.end_time}.'
+            return {'code': 'schedule_conflict', 'detail': detail,
+                    'conflicts': [conflict.to_dict() for conflict in conflicts]}, 409
         version = uuid4().hex
         result = {'created_lesson_ids': [document.id], 'skipped_duplicates': 0, 'schedule_version': version}
         transaction.create(document, {**lesson.to_dict(), 'is_deleted': False})
@@ -136,6 +137,8 @@ def create_lesson(request: CreateRequest, user: CurrentUser, response: Response)
 
     try:
         result, response.status_code = save(db.transaction())
+        if response.status_code == 409:
+            return JSONResponse(result, status_code=409, headers={'Cache-Control': 'no-store'})
         return result
     except HTTPException:
         raise

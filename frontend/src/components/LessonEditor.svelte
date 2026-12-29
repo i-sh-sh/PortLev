@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { apiPost } from '../lib/api.js';
+  import { remainingConflicts } from '../lib/scheduleConflicts.js';
   import { session } from '../lib/session.svelte.js';
 
   let { day, dayName, courses, hour = 12, onAdded, onClose } = $props();
@@ -12,6 +13,13 @@
   let room = $state('');
   let busy = $state(false);
   let error = $state('');
+  let conflicts = $state([]);
+  let visibleConflicts = $derived(remainingConflicts(conflicts, start, end));
+  let invalidTime = $derived(start >= end || visibleConflicts.length > 0);
+  function timesChanged() {
+    // Re-evaluate the known conflicts immediately. Saving always checks the server again.
+    if (conflicts.length) error = '';
+  }
   let dialog;
   let requestId = crypto.randomUUID();
   let lastPayload = '';
@@ -33,11 +41,15 @@
     lastPayload = payload;
     busy = true;
     error = '';
+    conflicts = [];
     try {
       await apiPost('/api/schedule/lessons', { request_id: requestId, lessons: [lesson] });
       if (active && session.user?.uid === uid) onAdded();
     } catch (e) {
-      if (active) error = [409, 422].includes(e.status) ? e.message : 'לא ניתן לשמור את השיעור. נסו שוב.';
+      if (active) {
+        if (e.code === 'schedule_conflict' && e.conflicts?.length) conflicts = e.conflicts;
+        else error = [409, 422].includes(e.status) ? e.message : 'לא ניתן לשמור את השיעור. נסו שוב.';
+      }
     } finally { busy = false; }
   }
 </script>
@@ -47,9 +59,18 @@
     <div class="modal-heading"><h2 id="lesson-title">שיעור חדש ביום {dayName}</h2><button type="button" class="close" aria-label="סגירה" disabled={busy} onclick={onClose}>×</button></div>
     <p>השיעור יופיע בכל שבוע ביום {dayName}.</p>
     <label>קורס<select bind:value={courseId} required disabled={busy}><option value="" disabled>בחירת קורס</option>{#each courses as course}<option value={String(course.id)}>{course.fullname}</option>{/each}</select></label>
-    <div class="times"><label>משעה<input type="time" step="60" bind:value={start} required disabled={busy} /></label><label>עד שעה<input type="time" step="60" bind:value={end} required disabled={busy} /></label></div>
+    <div class="times"><label>משעה<input type="time" step="60" bind:value={start} oninput={timesChanged} aria-invalid={invalidTime} aria-describedby={visibleConflicts.length ? 'lesson-conflicts' : undefined} required disabled={busy} /></label><label>עד שעה<input type="time" step="60" bind:value={end} oninput={timesChanged} aria-invalid={invalidTime} aria-describedby={visibleConflicts.length ? 'lesson-conflicts' : undefined} required disabled={busy} /></label></div>
     <label>סוג שיעור<select bind:value={kind} disabled={busy}><option value="lecture">הרצאה</option><option value="practice">תרגול</option></select></label>
     <label>בניין וחדר<input bind:value={room} maxlength="120" placeholder="למשל: ישראל 304" required disabled={busy} /></label>
+    {#if visibleConflicts.length}
+      <div class="conflict-panel" id="lesson-conflicts" role="alert">
+        <strong>השיעור חופף לשיעורים הבאים</strong>
+        <ul>{#each visibleConflicts as conflict (`${conflict.id}:${conflict.date}`)}
+          <li>{conflict.course_name} · {conflict.date.split('-').reverse().join('.')} · <bdi>{conflict.start_time}–{conflict.end_time}</bdi></li>
+        {/each}</ul>
+        <span>בחרו שעות אחרות ונסו לשמור שוב.</span>
+      </div>
+    {/if}
     {#if error}<p role="alert">{error}</p>{/if}
     <div class="actions"><button class="btn-primary" disabled={busy || !courseId || !room.trim()}>{busy ? 'מוסיף שיעור…' : 'הוסף שיעור'}</button><button type="button" onclick={onClose} disabled={busy}>ביטול</button></div>
   </form>
@@ -67,5 +88,9 @@
   .times { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .actions { display: flex; align-items: center; gap: 16px; }
   .actions .btn-primary { padding: 10px 20px; }
+  input[aria-invalid="true"] { border-color: var(--danger); }
+  .conflict-panel { padding: 12px; border: 1px solid #efc4c4; border-radius: 10px; background: #fff5f3; font-size: 13px; }
+  .conflict-panel ul { margin: 8px 0; padding-inline-start: 20px; }
+  .conflict-panel span { font-size: 12px; }
   [role=alert] { color: var(--danger); }
 </style>

@@ -75,3 +75,40 @@ def test_invalid_inputs_and_overlap_do_not_save(db):
     result = client.post('/api/schedule/lessons', json=payload(start_time='10:00'), headers=HEADERS)
     assert result.status_code == 409
     assert len([key for key in db.records if 'scheduleLessons' in key]) == 1
+
+
+def test_conflict_details_and_atomic_failure(db):
+    first = client.post('/api/schedule/lessons', json=payload(), headers=HEADERS)
+    previous = deepcopy(db.records)
+    result = client.post('/api/schedule/lessons', json=payload(start_time='10:00'), headers=HEADERS)
+    assert result.status_code == 409
+    body = result.json()
+    assert body['code'] == 'schedule_conflict'
+    assert body['conflicts'][0]['id'] == first.json()['created_lesson_ids'][0]
+    assert body['conflicts'][0]['course_name'] == 'קורס לדוגמה'
+    assert body['conflicts'][0]['start_time'] == '09:30'
+    assert 'קורס לדוגמה' in body['detail']
+    assert result.headers['cache-control'] == 'no-store'
+    assert db.records == previous
+    assert client.post('/api/schedule/lessons', json=payload(start_time='11:15', end_time='12:30'), headers=HEADERS).status_code == 201
+
+
+def test_request_id_conflict_has_a_separate_code(db):
+    request = payload()
+    assert client.post('/api/schedule/lessons', json=request, headers=HEADERS).status_code == 201
+    request['lessons'][0]['room'] = 'Other'
+    result = client.post('/api/schedule/lessons', json=request, headers=HEADERS)
+    assert result.status_code == 409
+    assert result.json()['code'] == 'request_id_reused'
+    assert 'conflicts' not in result.json()
+
+
+def test_conflicts_include_exception_times_from_this_user_only(db):
+    first = client.post('/api/schedule/lessons', json=payload(), headers=HEADERS)
+    id = first.json()['created_lesson_ids'][0]
+    day = db.records[('users', 'alice', 'scheduleLessons', id)]['first_date']
+    db.records[('users', 'alice', 'scheduleExceptions', f'{id}:{day}')] = {
+        'lesson_id': id, 'date': day, 'changes': {'start_time': '13:00', 'end_time': '15:00'}, 'is_cancelled': False}
+    result = client.post('/api/schedule/lessons', json=payload(start_time='14:00', end_time='16:00'), headers=HEADERS)
+    assert result.status_code == 409
+    assert result.json()['conflicts'][0]['start_time'] == '13:00'
