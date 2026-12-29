@@ -15,10 +15,10 @@ const SNAPSHOT = {
   ],
 };
 
-test('quick questions only expose currently supported actions', () => {
-  assert.equal(QUICK_QUESTIONS.length, 1);
-  assert.equal(QUICK_QUESTIONS[0].id, 'focus-week');
-  assert.ok(QUICK_QUESTIONS[0].question.length > 0);
+test('quick questions expose assignment focus and today schedule actions', () => {
+  assert.equal(QUICK_QUESTIONS.length, 2);
+  assert.deepEqual(QUICK_QUESTIONS.map(q => q.id), ['focus-week', 'today-schedule']);
+  assert.ok(QUICK_QUESTIONS.every(q => q.question.length > 0));
 });
 
 test('buildRecommendPayload strips extra fields and handles missing snapshot', () => {
@@ -128,4 +128,39 @@ test('cancelInFlight stops stale pre-sync request without showing an error', asy
   assert.equal(await req, false);
   assert.equal(ctrl.getState().busy, false);
   assert.equal(ctrl.getState().error, '');
+});
+
+test('schedule intent response stores lessons even without Moodle snapshot', async () => {
+  const ctrl = createAssistantController(async payload => {
+    assert.equal(payload.question, 'אילו שיעורים יש לי היום?');
+    assert.deepEqual(payload.assignments, []);
+    return {
+      intent: 'schedule',
+      summary: 'להיום יש לך שיעור אחד:',
+      recommendations: [],
+      lessons: [
+        {
+          id: 'l1',
+          course_name: 'מערכות הפעלה',
+          date: '2026-12-29',
+          date_display: '29.12.2026',
+          weekday_label: 'יום שלישי',
+          start_time: '10:00',
+          end_time: '12:00',
+          room: null,
+          room_display: 'מיקום לא ידוע',
+          lesson_type: 'lecture',
+        },
+      ],
+      source: 'fallback',
+      total_open: 0,
+    };
+  });
+
+  assert.equal(await ctrl.ask('אילו שיעורים יש לי היום?', null), true);
+  const botMsg = ctrl.getState().messages.at(-1);
+  assert.equal(botMsg.intent, 'schedule');
+  assert.equal(botMsg.recommendations.length, 0);
+  assert.equal(botMsg.lessons.length, 1);
+  assert.equal(botMsg.lessons[0].room_display, 'מיקום לא ידוע');
 });
