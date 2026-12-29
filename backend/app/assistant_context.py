@@ -18,6 +18,7 @@ DEFAULT_COURSE_NAME = "קורס ללא שם"
 
 UrgencyLevel = Literal["critical", "urgent", "upcoming", "overdue", "no_due"]
 ResponseSource = Literal["ai", "fallback", "empty"]
+AssistantIntent = Literal["assignments", "schedule"]
 
 
 class AssignmentInput(BaseModel):
@@ -107,14 +108,32 @@ class RecommendationItem(BaseModel):
     reason: str
 
 
-class AssistantRecommendResponse(BaseModel):
-    """Structured recommendation response returned by /api/assistant/recommend."""
+class ScheduleLessonItem(BaseModel):
+    """Server-authoritative lesson card returned for schedule/daily-agenda questions (AB#199)."""
 
+    id: str
+    course_name: str
+    date: str
+    date_display: str
+    weekday_label: str
+    start_time: str
+    end_time: str
+    room: str | None = None
+    room_display: str
+    lesson_type: str | None = None
+
+
+class AssistantRecommendResponse(BaseModel):
+    """Structured response returned by /api/assistant/recommend (assignments or schedule)."""
+
+    intent: AssistantIntent = "assignments"
     summary: str
-    recommendations: list[RecommendationItem]
+    recommendations: list[RecommendationItem] = Field(default_factory=list)
+    lessons: list[ScheduleLessonItem] = Field(default_factory=list)
     source: ResponseSource
     data_version: str
     total_open: int
+    schedule_version: str | None = None
 
 
 @dataclass(frozen=True)

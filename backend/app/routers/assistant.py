@@ -1,5 +1,5 @@
-"""Academic Assistant API routes (Epic #1, US #5 - AB#175, AB#176)."""
-from fastapi import APIRouter, Response
+"""Academic Assistant API routes (Epic #1, US #5 & US #10 - AB#175, AB#176, AB#198)."""
+from fastapi import APIRouter, HTTPException, Response
 
 from app.assistant_context import (
     AssistantRecommendRequest,
@@ -7,7 +7,13 @@ from app.assistant_context import (
     build_assignment_context,
 )
 from app.assistant_ranking import recommend_assignments
-from app.firebase import CurrentUser
+from app.assistant_schedule import (
+    ScheduleQueryError,
+    answer_schedule_question,
+    detect_schedule_query,
+)
+from app.firebase import CurrentUser, get_db
+from app.schedule_store import ScheduleStore
 
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
 
@@ -18,7 +24,16 @@ def recommend(
     user: CurrentUser,
     response: Response,
 ) -> AssistantRecommendResponse:
-    """Return prioritized open assignments for the authenticated user."""
+    """Route schedule questions to the user's personal ScheduleStore, or prioritize assignments."""
     response.headers["Cache-Control"] = "no-store"
+
+    schedule_query = detect_schedule_query(body.question)
+    if schedule_query is not None:
+        store = ScheduleStore(get_db(), user.uid)
+        try:
+            return answer_schedule_question(schedule_query, read_snapshot=store.read_snapshot)
+        except ScheduleQueryError as exc:
+            raise HTTPException(503, str(exc), headers={"Cache-Control": "no-store"}) from None
+
     context = build_assignment_context(user_uid=user.uid, request=body)
     return recommend_assignments(context, max_items=body.max_items)
