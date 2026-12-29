@@ -1,5 +1,6 @@
 """Tests for the study-time recommendation (AB#191)."""
 from datetime import datetime
+from timeit import repeat
 
 import pytest
 
@@ -63,6 +64,24 @@ def test_longest_window_is_matched_with_the_most_urgent_assignment():
     assert answer.study.duration_display == "6 שעות ו־15 דקות"
     assert [item.id for item in answer.recommendations] == [2]
     assert "תרגיל 2" in answer.summary and "יום שלישי" in answer.summary
+
+
+def test_dense_week_with_many_assignments_is_correct_and_fast():
+    """AB#192: the whole answer, from stored lessons to the window and the assignment."""
+    lessons = [lesson(f"2026-12-{day}", f"{hour:02d}:{half:02d}", f"{hour:02d}:{half + 10}")
+               for day in range(27, 32) for hour in range(8, 23) for half in (0, 30)
+               if day != 29 or hour < 16]
+    lessons.append(lesson("2027-01-01", "08:00", "13:00"))
+    assignments = [assignment(number, at("2027-01-20", "23:59")) for number in range(1, 200)]
+    assignments.append(assignment(200, at("2026-12-30", "23:59")))
+
+    answer = ask(lessons, assignments)
+    assert slot(answer) == ("2026-12-29", "15:55", "22:30")
+    assert [item.id for item in answer.recommendations] == [200]
+
+    seconds = min(repeat(lambda: ask(lessons, assignments), number=1, repeat=5))
+    print(f"full recommendation: {seconds * 1000:.2f} ms")
+    assert seconds < 0.2
 
 
 def test_equal_windows_choose_the_earlier_one():

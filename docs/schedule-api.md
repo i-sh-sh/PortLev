@@ -362,6 +362,20 @@ windows = study_windows(schedule.lessons, schedule.start_date, schedule.end_date
 
 החיבור בפועל נעשה ב-AB#191, בקובץ `backend/app/assistant_study.py`: נתיב העוזר מעביר `read_schedule(start_date, end_date)` הקשורה ל-UID המאומת, וקוראת לשירות AB#151. `recommend_study_time` מעבירה את `ScheduleResult.lessons` ישירות לחישוב החלונות, ללא הרחבת מופעים נוספת. הפירוט ב-`docs/assistant-api.md`, סעיף 5.
 
+**בדיקות ומדידה (AB#192):** נמדד ב-29.12.2026 במחשב עם Intel i7-13650HX, 32GB זיכרון, ב-Docker (Python 3.12) וגם מחוצה לו (Python 3.13). היעד הוא פחות מ-200ms וכיסוי של 80% לפחות.
+
+| מה נמדד | תוצאה |
+| --- | --- |
+| חישוב חלונות לשבוע עם 2,380 שיעורים | פחות מ-5ms |
+| המלצה מלאה: כ-140 שיעורים ו-200 מטלות, ללא Firestore | פחות מ-10ms |
+| כיסוי של `study_windows.py` ו-`assistant_study.py` | 100% |
+
+שתי בדיקות הביצועים משוות גם את התוצאה לצפוי, ונכשלות אם החישוב עובר 200ms. להרצה עם הזמנים והכיסוי:
+
+```bash
+docker compose exec -T backend pytest -s tests/test_study_windows.py tests/test_assistant_study.py --cov=app.study_windows --cov=app.assistant_study --cov-branch
+```
+
 ### תצוגת מערכת השעות השבועית
 
 הלוח ב-`frontend/src/pages/Schedule.svelte` משתמש בגלילה פנימית ובכותרות ימים קבועות. טווח ברירת המחדל בקוד הנוכחי הוא 12:00–22:00. הפונקציות `getInitialScheduleHour` ו-`getScheduleEndHour` מרחיבות אותו כלפי מעלה ומטה לפי מופעי השבוע, כולל עיגול סוף שיעור חלקי כלפי מעלה. הנתונים נטענים מ-`GET /api/schedule` ומתרעננים אחרי הוספה, עריכה ומחיקה; מצבי טעינה ושגיאה נשמרים, ושבוע ללא שיעורים מציג הודעה מפורשת.
