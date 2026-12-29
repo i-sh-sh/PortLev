@@ -18,7 +18,8 @@ ALLOWED_STATUSES = frozenset({"submitted", "new", "draft", "reopened", "unknown"
 DEFAULT_COURSE_NAME = "קורס ללא שם"
 
 # A Moodle token is 32 hex characters, alone or inside the Moodle app's login link.
-MOODLE_TOKEN = re.compile(r"moodlemobile://\S+|[0-9a-f]{32,}", re.IGNORECASE)
+# It must have a letter other than b, so long decimal and binary numbers (0b101...) are kept.
+MOODLE_TOKEN = re.compile(r"moodlemobile://\S+|(?=[0-9b]*[ac-f])[0-9a-f]{32,}", re.IGNORECASE)
 
 
 def hide_moodle_tokens(text: str) -> str:

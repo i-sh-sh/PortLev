@@ -80,8 +80,8 @@ def verify_id_token(token: str) -> User:
         )
     except (auth.InvalidIdTokenError, auth.ExpiredIdTokenError, auth.RevokedIdTokenError,
             auth.UserDisabledError, auth.CertificateFetchError, ValueError) as exc:
-        # Google's message can end with ": <the token itself>", so only its first part is logged.
-        log.warning("Login token refused: %s: %s", type(exc).__name__, str(exc).split(":")[0])
+        # Google's message can end with ": b'<the token itself>'", so that part is not logged.
+        log.warning("Login token refused: %s: %s", type(exc).__name__, str(exc).split(": b")[0])
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_LOGGED_IN) from exc
     return User(uid=claims["uid"], email=claims.get("email"), name=claims.get("name"))
 
