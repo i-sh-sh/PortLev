@@ -111,8 +111,9 @@ PortLev/
 │   │   ├── study_windows.py         # חישוב חלונות לימוד פנויים בין שיעורים
 │   │   ├── assistant_study.py       # המלצת זמן לימוד למטלה הדחופה (AB#191)
 │   │   ├── ai_client.py             # לקוח AI משותף (Gemini 3.5 Flash Lite + mock)
+│   │   ├── ai_fallback.py           # תשובת גיבוי כשה-AI איטי או נופל
 │   │   ├── assistant_context.py     # חוזה DTO ובניית הקשר מבודד ללא סודות
-│   │   ├── assistant_ranking.py     # דירוג דטרמיניסטי, חסימת הזיות, cache ו-timeout
+│   │   ├── assistant_ranking.py     # דירוג דטרמיניסטי, חסימת הזיות ו-cache
 │   │   ├── assistant_schedule.py    # ניתוב שאלות שיעורים וסדר יום בשעון ישראל
 │   │   └── routers/                 # auth, moodle, moodle_preferences, moodle_overrides, schedule, assistant, dashboard
 │   ├── scripts/                     # verify_ai_live.py, load_test_assistant.py

@@ -2,22 +2,21 @@
 
 The server is the single source of truth for assignment facts (ID, name, course,
 due date/time, urgency, and order). Gemini is asked ONLY for a short Hebrew
-summary and per-ID rationale, under a strict timeout (~1.0s) with immediate
-deterministic fallback so recommendations stay fast and hallucination-free.
+summary and per-ID rationale. When it is slow or down, ai_fallback.ask_ai returns None
+and the deterministic answer is used (AB#214).
 """
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import json
 import math
-import os
 import threading
 import time
 from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app import ai_client
+from app.ai_fallback import ask_ai
 from app.assistant_context import (
     AssistantContext,
     AssistantRecommendResponse,
@@ -30,17 +29,14 @@ from app.assistant_context import (
 
 CRITICAL_HOURS = 48
 URGENT_DAYS = 7
-DEFAULT_LLM_TIMEOUT_SECONDS = 8.0
 MAX_REASON_CHARS = 240
 MAX_SUMMARY_CHARS = 400
 MAX_CHAT_REPLY_CHARS = 1500
 CACHE_TTL_SECONDS = 30.0
 CACHE_MAX_ENTRIES = 2048
-MAX_CONCURRENT_LLM_CALLS = 16
 
 _CACHE_LOCK = threading.Lock()
 _RECOMMEND_CACHE: dict[tuple[str, str, str, int], tuple[float, AssistantRecommendResponse]] = {}
-_LLM_SEMAPHORE = threading.BoundedSemaphore(MAX_CONCURRENT_LLM_CALLS)
 
 
 def clear_recommendation_cache() -> None:
@@ -157,15 +153,6 @@ def _israel_tz():
         return ZoneInfo("Asia/Jerusalem")
     except ZoneInfoNotFoundError:
         return timezone(timedelta(hours=2))
-
-
-def _llm_timeout_seconds() -> float:
-    raw = os.getenv("ASSISTANT_LLM_TIMEOUT_SECONDS", str(DEFAULT_LLM_TIMEOUT_SECONDS)).strip()
-    try:
-        value = float(raw)
-        return value if value > 0 else DEFAULT_LLM_TIMEOUT_SECONDS
-    except ValueError:
-        return DEFAULT_LLM_TIMEOUT_SECONDS
 
 
 def classify_assignment(
@@ -336,41 +323,30 @@ def recommend_assignments(
     fallback_summary = _fallback_summary(ranked, total_open)
     result: AssistantRecommendResponse | None = None
 
-    acquired = _LLM_SEMAPHORE.acquire(blocking=False)
-    if acquired:
-        try:
-            base_settings = ai_client.load_ai_settings()
-            timeout_budget = llm_timeout if llm_timeout is not None else _llm_timeout_seconds()
-            bounded_settings = replace(base_settings, timeout=min(base_settings.timeout, timeout_budget))
-            prompt = (
-                f"שאלת הסטודנט: {context.question}\n"
-                f"מטלות מדורגות (JSON מאומת):\n"
-                f"{json.dumps(serialize_ranked_for_ai(ranked), ensure_ascii=False)}"
+    prompt = (
+        f"שאלת הסטודנט: {context.question}\n"
+        f"מטלות מדורגות (JSON מאומת):\n"
+        f"{json.dumps(serialize_ranked_for_ai(ranked), ensure_ascii=False)}"
+    )
+    ai_res = ask_ai(
+        generate_fn,
+        prompt,
+        LLM_EXPLANATION_SCHEMA,
+        system_instruction=_SYSTEM_INSTRUCTION,
+        temperature=0.2,
+        max_output_tokens=512,
+        timeout=llm_timeout,
+    )
+    if ai_res is not None and not ai_res.is_mock:
+        llm_summary, merged_items, applied = _apply_verified_llm_explanations(ranked, ai_res.data)
+        if applied:
+            result = AssistantRecommendResponse(
+                summary=llm_summary or fallback_summary,
+                recommendations=merged_items,
+                source="ai",
+                data_version=context.data_version,
+                total_open=total_open,
             )
-            ai_res = generate_fn(
-                prompt,
-                LLM_EXPLANATION_SCHEMA,
-                system_instruction=_SYSTEM_INSTRUCTION,
-                temperature=0.2,
-                max_output_tokens=512,
-                settings=bounded_settings,
-            )
-            if not ai_res.is_mock:
-                llm_summary, merged_items, applied = _apply_verified_llm_explanations(ranked, ai_res.data)
-                if applied:
-                    result = AssistantRecommendResponse(
-                        summary=llm_summary or fallback_summary,
-                        recommendations=merged_items,
-                        source="ai",
-                        data_version=context.data_version,
-                        total_open=total_open,
-                    )
-        except ai_client.AIClientError:
-            pass
-        except Exception:
-            pass
-        finally:
-            _LLM_SEMAPHORE.release()
 
     if result is None:
         result = AssistantRecommendResponse(
@@ -381,7 +357,8 @@ def recommend_assignments(
             total_open=total_open,
         )
 
-    if use_cache:
+    # A backup answer is not kept, so the AI is used again as soon as it is back.
+    if use_cache and ai_res is not None:
         _cache_put(cache_key, result)
     return result
 
@@ -417,39 +394,28 @@ def chat_with_assistant(
     prompt = "\n\n".join(prompt_parts)
 
     fallback_reply = (
-        "אני העוזר האקדמי של PortLev. אפשר לשאול אותי במה כדאי להתמקד השבוע, "
-        "אילו שיעורים יש לך היום, או איך לתכנן את הזמן בין הקורסים שלך."
+        "אני לא יכול לענות כרגע על שאלה חופשית. אפשר לשאול אותי במה כדאי להתמקד השבוע, "
+        "אילו שיעורים יש לך היום, או מתי כדאי לך ללמוד."
     )
 
-    acquired = _LLM_SEMAPHORE.acquire(blocking=False)
-    if acquired:
-        try:
-            base_settings = ai_client.load_ai_settings()
-            timeout_budget = llm_timeout if llm_timeout is not None else _llm_timeout_seconds()
-            bounded_settings = replace(base_settings, timeout=min(base_settings.timeout, timeout_budget))
-            ai_res = generate_fn(
-                prompt,
-                system_instruction=_CHAT_SYSTEM_INSTRUCTION,
-                temperature=0.4,
-                max_output_tokens=512,
-                settings=bounded_settings,
-            )
-            if not ai_res.is_mock and ai_res.text and ai_res.text.strip():
-                return AssistantRecommendResponse(
-                    intent="chat",
-                    summary=ai_res.text.strip()[:MAX_CHAT_REPLY_CHARS],
-                    recommendations=[],
-                    lessons=[],
-                    source="ai",
-                    data_version=context.data_version,
-                    total_open=total_open,
-                )
-        except ai_client.AIClientError:
-            pass
-        except Exception:
-            pass
-        finally:
-            _LLM_SEMAPHORE.release()
+    ai_res = ask_ai(
+        generate_fn,
+        prompt,
+        system_instruction=_CHAT_SYSTEM_INSTRUCTION,
+        temperature=0.4,
+        max_output_tokens=512,
+        timeout=llm_timeout,
+    )
+    if ai_res is not None and not ai_res.is_mock and ai_res.text and ai_res.text.strip():
+        return AssistantRecommendResponse(
+            intent="chat",
+            summary=ai_res.text.strip()[:MAX_CHAT_REPLY_CHARS],
+            recommendations=[],
+            lessons=[],
+            source="ai",
+            data_version=context.data_version,
+            total_open=total_open,
+        )
 
     return AssistantRecommendResponse(
         intent="chat",

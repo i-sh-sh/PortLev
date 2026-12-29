@@ -6,6 +6,7 @@ import {
   assistantErrorMessage,
   buildRecommendPayload,
   createAssistantController,
+  isBackupAnswer,
 } from '../src/lib/assistantState.js';
 
 const SNAPSHOT = {
@@ -200,4 +201,13 @@ test('a study time answer keeps the free window and the assignment (AB#191)', as
   assert.deepEqual(answer.study, study);
   assert.equal(answer.recommendations.length, 1);
   assert.equal(answer.scheduleIsEmpty, true);
+});
+
+test('only answers that should have used the AI are marked as backup (AB#214)', () => {
+  assert.equal(isBackupAnswer({ source: 'fallback', intent: 'assignments' }), true);
+  assert.equal(isBackupAnswer({ source: 'fallback', intent: 'chat' }), true);
+  assert.equal(isBackupAnswer({ source: 'ai', intent: 'chat' }), false);
+  assert.equal(isBackupAnswer({ source: 'empty', intent: 'assignments' }), false);
+  assert.equal(isBackupAnswer({ source: 'fallback', intent: 'schedule' }), false);
+  assert.equal(isBackupAnswer({ source: 'fallback', intent: 'study' }), false);
 });
