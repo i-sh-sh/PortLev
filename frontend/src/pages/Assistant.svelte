@@ -1,10 +1,12 @@
-<!-- Academic Assistant screen: recommendations, quick question, and new-chat reset (AB#177, AB#185, AB#186). -->
+<!-- Academic Assistant screen: recommendations, quick question, and new-chat reset (AB#177, AB#185, AB#186, AB#284, AB#285). -->
 <script>
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
+  import { apiGet } from '../lib/api.js';
   import { session } from '../lib/session.svelte.js';
   import { loadMoodle } from '../lib/moodleData.js';
-  import { loadHiddenIds } from '../lib/moodleHidden.js';
+  import { applyOverrides } from '../lib/assignmentOverrides.js';
+  import { cacheHiddenIds, loadHiddenIds } from '../lib/moodleHidden.js';
   import { requestRecommendations } from '../lib/assistantApi.js';
   import {
     LESSON_TYPE_LABELS,
@@ -16,22 +18,49 @@
 
   const uid = session.user.uid;
   let snapshot = $state(loadMoodle(uid));
+  let overrides = $state({});
   let hiddenIds = $state(loadHiddenIds(uid));
+  let effectiveSnapshot = $derived(applyOverrides(snapshot, overrides));
   let draft = $state('');
   let chat = $state({ sessionId: 1, messages: [], busy: false, error: '', lastQuestion: '' });
+  let prefsReady = Promise.resolve();
 
   const controller = createAssistantController(requestRecommendations, next => {
     chat = next;
   });
 
   onMount(() => {
+    let active = true;
+    const syncPreferences = async () => {
+      await Promise.all([
+        apiGet('/api/moodle/preferences/overrides')
+          .then(res => {
+            if (active && session.user?.uid === uid && res?.overrides && typeof res.overrides === 'object') {
+              overrides = res.overrides;
+            }
+          })
+          .catch(() => {}),
+        apiGet('/api/moodle/preferences/hidden')
+          .then(res => {
+            if (active && session.user?.uid === uid && Array.isArray(res?.hidden_ids)) {
+              hiddenIds = res.hidden_ids;
+              cacheHiddenIds(uid, res.hidden_ids);
+            }
+          })
+          .catch(() => {}),
+      ]);
+    };
+    prefsReady = syncPreferences();
+
     const syncMoodle = () => {
       snapshot = loadMoodle(uid);
       hiddenIds = loadHiddenIds(uid);
+      prefsReady = syncPreferences();
       controller.cancelInFlight();
     };
     window.addEventListener('moodle-changed', syncMoodle);
     return () => {
+      active = false;
       window.removeEventListener('moodle-changed', syncMoodle);
       controller.cancelInFlight();
     };
@@ -41,7 +70,8 @@
     const question = text.trim();
     if (!question || chat.busy) return;
     draft = '';
-    await controller.ask(question, snapshot, hiddenIds);
+    await prefsReady;
+    await controller.ask(question, effectiveSnapshot, hiddenIds);
   }
 
   function handleSubmit(event) {
@@ -54,9 +84,10 @@
     controller.reset();
   }
 
-  function handleRetry() {
+  async function handleRetry() {
     if (!chat.lastQuestion || chat.busy) return;
-    void controller.ask(chat.lastQuestion, snapshot, hiddenIds);
+    await prefsReady;
+    await controller.ask(chat.lastQuestion, effectiveSnapshot, hiddenIds);
   }
 
   let canReset = $derived(chat.messages.length > 0 || Boolean(chat.error) || chat.busy);

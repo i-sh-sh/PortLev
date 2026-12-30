@@ -3,10 +3,13 @@
 .env.local
 .env.*.local
 
-# Node / Frontend
+# Node / Frontend / E2E
 node_modules/
 frontend/node_modules/
 frontend/dist/
+e2e/node_modules/
+e2e/playwright-report/
+e2e/test-results/
 npm-debug.log*
 
 # Python / Backend
