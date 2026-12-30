@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import MoodleAssignments from '../components/MoodleAssignments.svelte';
   import Icon from '../components/Icon.svelte';
-  import { apiGet } from '../lib/api.js';
+  import { portalData, loadPortalSchedule, scheduleKey } from '../lib/portalData.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { loadMoodle } from '../lib/moodleData.js';
   import { loadHiddenIds } from '../lib/moodleHidden.js';
@@ -16,40 +16,23 @@
   const today = new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
 
   let snapshot = $state(loadMoodle(uid));
-  let overrides = $state({});
-  let hiddenIds = $state(loadHiddenIds(uid));
+  let overrides = $derived(portalData.resources.overrides?.data?.overrides ?? {});
+  let hiddenIds = $state(portalData.resources.hidden?.data?.hidden_ids ?? loadHiddenIds(uid));
 
-  let weekLessons = $state(null);
-  let scheduleLoading = $state(true);
-  let scheduleError = $state('');
-  let mounted = false;
+  let scheduleResource = $derived(portalData.resources[scheduleKey(portalData.week)]);
+  let weekLessons = $derived(scheduleResource?.data?.lessons ?? null);
+  let scheduleLoading = $derived(!scheduleResource?.ready && scheduleResource?.loading);
+  let scheduleError = $derived(scheduleResource?.error ? 'לא ניתן לטעון את מערכת השעות כרגע.' : '');
 
   async function loadSchedule() {
-    scheduleLoading = true;
-    scheduleError = '';
-    try {
-      const res = await apiGet(`/api/schedule?week_start=${currentSunday()}`);
-      if (mounted && session.user?.uid === uid) {
-        weekLessons = Array.isArray(res?.lessons) ? res.lessons : [];
-      }
-    } catch {
-      if (mounted && session.user?.uid === uid) {
-        scheduleError = 'לא ניתן לטעון את מערכת השעות כרגע.';
-      }
-    } finally {
-      if (mounted && session.user?.uid === uid) {
-        scheduleLoading = false;
-      }
-    }
+    try { await loadPortalSchedule(uid, currentSunday(), true); } catch { /* display the shared error */ }
   }
 
   onMount(() => {
-    mounted = true;
     const refresh = () => snapshot = loadMoodle(uid);
     window.addEventListener('moodle-changed', refresh);
-    void loadSchedule();
+    void loadPortalSchedule(uid).catch(() => {});
     return () => {
-      mounted = false;
       window.removeEventListener('moodle-changed', refresh);
     };
   });
@@ -87,7 +70,7 @@
   {/each}
 </section>
 
-<MoodleAssignments onHiddenChange={ids => { hiddenIds = ids; }} onOverridesChange={values => { overrides = values; }} />
+<MoodleAssignments onHiddenChange={ids => { hiddenIds = ids; }} />
 
 <section class="panels">
   <article class="card panel">

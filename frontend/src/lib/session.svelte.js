@@ -10,11 +10,13 @@ import {
 import { auth, authReady } from './firebase.js';
 import { apiGet, apiPost } from './api.js';
 import { clearMoodleHandoff } from './moodleHandoff.js';
+import { resetPortalData } from './portalData.svelte.js';
 
 // `session.freshLogin` is true from a login in this tab until the page frame has seen it (#223).
 export const session = $state({ user: null, ready: false, moodle: 'unknown', freshLogin: false });
 
 onAuthStateChanged(auth, (user) => {
+  if (session.user?.uid !== user?.uid) resetPortalData(user?.uid ?? null);
   session.user = user ? { uid: user.uid, email: user.email, name: user.displayName || '' } : null;
   session.ready = true;
   if (user) refreshMoodleStatus();

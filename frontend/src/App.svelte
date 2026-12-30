@@ -1,6 +1,7 @@
 <!-- Simple hash routing. Feature pages live in src/pages/, frames in src/components/. -->
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
+  import { portalData, initializePortalData } from './lib/portalData.svelte.js';
   import { apiGet } from './lib/api.js';
   import { session } from './lib/session.svelte.js';
   import { hasMoodleHandoff } from './lib/moodleHandoff.js';
@@ -34,6 +35,11 @@
 
   let hash = $state(window.location.hash || '#/');
   let backend = $state('בודק...');
+
+  $effect(() => {
+    const uid = session.user?.uid;
+    if (uid) untrack(() => { void initializePortalData(uid); });
+  });
 
   onMount(async () => {
     window.addEventListener('hashchange', () => (hash = window.location.hash || '#/'));
@@ -69,7 +75,11 @@
 
 {#if internal}
   <Shell {hash} {backend} title={internal.title}>
+    {#if portalData.uid === session.user?.uid && portalData.initialized}
+    {#key session.user.uid}
     <internal.page {...internal.props} />
+    {/key}
+    {:else}<div class="initial-loading" role="status">מכין את הנתונים שלך…</div>{/if}
   </Shell>
 {:else if PublicPage}
   <PublicPage />
@@ -79,4 +89,5 @@
 
 <style>
   .loading { min-height: 100vh; display: grid; place-items: center; color: var(--muted); }
+  .initial-loading { padding: 48px 16px; text-align: center; color: var(--muted); }
 </style>

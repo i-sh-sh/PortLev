@@ -10,7 +10,7 @@
     // Measure the complete text, including wrapped course and building names.
     // Keep the largest font that fits the actual card in both dimensions.
     let smallest = 0.5;
-    let largest = 28;
+    let largest = 14;
     for (let step = 0; step < 9; step++) {
       const size = (smallest + largest) / 2;
       content.style.fontSize = `${size}px`;

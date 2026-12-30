@@ -8,6 +8,7 @@
   import { canRefresh } from '../lib/moodleRefresh.js';
   import { moodleSync, refreshMoodle, autoRefreshMoodle, clearMoodleSync } from '../lib/moodleSync.svelte.js';
   import { requestRefresh } from '../lib/moodleAutoRefresh.js';
+  import { loadPortalData, loadPortalSchedule } from '../lib/portalData.svelte.js';
 
   let { hash, title, backend, children } = $props();
 
@@ -45,14 +46,24 @@
       session.freshLogin = false;
       requestRefresh(session.user.uid);
     }
-    const update = () => imported = hasImport();
+    const update = () => {
+      imported = hasImport();
+      const uid = session.user?.uid;
+      if (uid) void loadPortalData(uid, 'courses', '/api/schedule/courses', true).catch(() => {});
+    };
     const timer = setInterval(autoRefresh, CHECK_EVERY_MS);
+    const ensureWeek = () => {
+      const uid = session.user?.uid;
+      if (uid) void loadPortalSchedule(uid).catch(() => {});
+    };
     window.addEventListener('moodle-changed', update);
     document.addEventListener('visibilitychange', autoRefresh);
+    window.addEventListener('focus', ensureWeek);
     return () => {
       clearInterval(timer);
       window.removeEventListener('moodle-changed', update);
       document.removeEventListener('visibilitychange', autoRefresh);
+      window.removeEventListener('focus', ensureWeek);
     };
   });
   // The connection state arrives from the server a moment after the page opens.
@@ -102,12 +113,12 @@
     <div class="bottom">
       {#if refreshable}
         <button type="button" class="moodle connected" disabled={moodleSync.busy} onclick={refreshMoodle}>
-          <Icon name="refresh" />{moodleSync.busy ? 'מעדכן נתונים…' : 'עדכון נתוני Moodle'}
+          <Icon name="refresh" /><span>{moodleSync.busy ? 'מעדכן נתונים…' : 'עדכון נתוני Moodle'}</span>
         </button>
       {:else}
         <a href="#/moodle" class="moodle" class:connected={session.moodle === 'connected'}
           class:expired={session.moodle === 'expired'} aria-current={hash === '#/moodle' ? 'page' : undefined}>
-          <Icon name={moodleButton.icon} />{moodleButton.label}
+          <Icon name={moodleButton.icon} /><span>{moodleButton.label}</span>
         </a>
       {/if}
       {#if refreshable && moodleSync.error}
@@ -157,6 +168,7 @@
   .app { min-height: 100vh; display: grid; grid-template-columns: 250px minmax(0, 1fr); }
 
   .sidebar {
+    min-width: 0;
     position: sticky; top: 0; height: 100vh;
     display: flex; flex-direction: column;
     padding: 30px 18px 18px; background: #fff; border-inline-end: 1px solid var(--line);
@@ -177,8 +189,10 @@
   .nav-item.disabled { color: #a3aca6; cursor: default; }
   .nav-item em { margin-inline-start: auto; font-style: normal; font-size: 11px; padding: 2px 7px; border-radius: 99px; background: #f1f3ef; color: #8a938d; }
 
-  .bottom { margin-top: auto; display: grid; gap: 12px; }
-  .moodle { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 44px; border-radius: 11px; background: var(--green); color: #fff; font-size: 14px; font-weight: 700; }
+  .bottom { margin-top: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+  .moodle { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-width: 0; max-width: 100%; padding: 10px 8px; box-sizing: border-box; min-height: 44px; border-radius: 11px; background: var(--green); color: #fff; font-size: 13px; font-weight: 600; }
+  .moodle span { min-width: 0; overflow-wrap: anywhere; text-align: center; }
+  .moodle :global(svg) { flex-shrink: 0; }
   .moodle:hover, .moodle[aria-current='page'] { background: #1a4134; }
   .moodle.connected { background: var(--green-tint); color: var(--green); border: 1px solid #cfe0d2; }
   .moodle.connected:hover, .moodle.connected[aria-current='page'] { background: var(--green-soft); }

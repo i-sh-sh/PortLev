@@ -2,7 +2,7 @@ const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export const SCHEDULE_START_HOUR = 12;
 export const SCHEDULE_END_HOUR = 22;
-export const SCHEDULE_HOUR_HEIGHT = 80;
+export const SCHEDULE_HOUR_HEIGHT = 64;
 
 export function getInitialScheduleHour(lessons = []) {
   let earliest = SCHEDULE_START_HOUR;
