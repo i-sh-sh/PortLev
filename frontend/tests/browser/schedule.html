@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AB#105 · בדיקת תצוגת מערכת השעות</title>
+    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <aside style="padding:16px; border-top:1px solid #ccc" aria-label="תוצאות בדיקת תצוגה">
+      <strong>AB#105 — נתוני בדיקה בלבד</strong>
+      <p><a href="?scenario=lessons">שיעורים</a> · <a href="?scenario=empty">שבוע ריק</a> · <a href="?scenario=error">שגיאת טעינה</a></p>
+      <p id="result" role="status">הבדיקה מתבצעת…</p>
+      <p id="retry-help" hidden></p>
+      <ol id="checks"></ol>
+    </aside>
+    <script type="module" src="./schedule.js"></script>
+  </body>
+</html>
