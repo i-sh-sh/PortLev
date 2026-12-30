@@ -166,4 +166,4 @@ docker compose exec -T backend python scripts/load_test_server.py
 
 המגבלה מגינה על שאר המסכים. המחיר: כשה-AI כל כך איטי והשאלות מגיעות בקבוצות, שאר השאלות מקבלות תשובת גיבוי, והעוזר **לא** עומד ב-99.9%. ההתחברות והמסד מדומים, ולכן זמני Firebase האמיתיים לא נמדדו.
 
-בדיקות: `backend/tests/test_ai_monitoring.py`.
+בדיקות: `backend/tests/test_ai_monitoring.py`. מה עושים כשיש תקלה: [ai-runbook.md](ai-runbook.md).

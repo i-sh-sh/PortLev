@@ -8,7 +8,7 @@
 | [Azure Boards](https://dev.azure.com/ishteinb/PortLev/_boards) | Epics, Features, User Stories, Tasks (ספרינטים 1–3) |
 | [Wiki](https://dev.azure.com/ishteinb/PortLev/_wiki/wikis/PortLev.wiki) | דף הבית, ייזום, אפיון ותרחישים, DoD, תפקידים, Planning, UML, Daily, Review ומסקנות |
 | [Dashboards](https://dev.azure.com/ishteinb/PortLev/_dashboards) | Overview ו־Sprints (כולל Burndown וגרפים לפי ספרינט) |
-| [חוזי מערכת (`docs/`)](docs/) | [firestore-schema.md](docs/firestore-schema.md) · [schedule-api.md](docs/schedule-api.md) · [ai-infrastructure.md](docs/ai-infrastructure.md) · [assistant-api.md](docs/assistant-api.md) · [study-windows.md](docs/study-windows.md) · [personal-schedule.md](docs/personal-schedule.md) |
+| [חוזי מערכת (`docs/`)](docs/) | [firestore-schema.md](docs/firestore-schema.md) · [schedule-api.md](docs/schedule-api.md) · [ai-infrastructure.md](docs/ai-infrastructure.md) · [ai-runbook.md](docs/ai-runbook.md) · [assistant-api.md](docs/assistant-api.md) · [study-windows.md](docs/study-windows.md) · [personal-schedule.md](docs/personal-schedule.md) |
 
 ---
 
