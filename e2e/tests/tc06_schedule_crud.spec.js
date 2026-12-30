@@ -20,8 +20,9 @@ test.describe('TC06 (#279): מערכת שעות שבועית — הוספה, ע�
     const uid = await getUidByEmail(user.email);
     await seedSelectedCourses(uid, SAMPLE_COURSES);
 
-    // Step 1: Open #/schedule and click '+ הוספת שיעור' -> Sunday
+    // Step 1: Open #/schedule (reload so portalData preloads seeded Firestore courses) and click '+ הוספת שיעור' -> Sunday
     await page.goto('/#/schedule');
+    await page.reload();
     await expect(page.locator('#schedule-title')).toContainText('מערכת השעות שלי');
 
     const addBtn = page.locator('button.add-lesson');

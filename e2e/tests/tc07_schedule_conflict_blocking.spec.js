@@ -19,6 +19,7 @@ test.describe('TC07 (#280): מערכת שעות — חסימת שיעור חופ
     await seedSelectedCourses(uid, SAMPLE_COURSES);
 
     await page.goto('/#/schedule');
+    await page.reload();
     const addBtn = page.locator('button.add-lesson');
     await expect(addBtn).toBeEnabled({ timeout: 15_000 });
 
