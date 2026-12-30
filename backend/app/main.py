@@ -10,7 +10,7 @@ from app.routers import (
     assistant, auth, dashboard, monitoring, moodle, moodle_overrides, moodle_preferences, schedule,
 )
 
-app = FastAPI(title="PortLev API", version="0.4.0")  # keep in sync with CHANGELOG.md
+app = FastAPI(title="PortLev API", version="1.0.0")  # keep in sync with CHANGELOG.md
 
 app.add_middleware(
     CORSMiddleware,
