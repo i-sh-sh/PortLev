@@ -223,46 +223,54 @@ def test_two_students_through_an_outage_and_the_recovery(monkeypatch, sent):
     monitor.reset()
 
     monkeypatch.setattr(ai_client, "_send_request", down)
+    both = body("alice", RANKING)["assignments"] + body("bob", RANKING)["assignments"]
     for own, other in (("alice", "bob"), ("bob", "alice")) * 2:
-        answer = ask(own, body(own, RANKING))
+        answer = ask(own, body(own, RANKING, assignments=both))
         assert answer.json()["source"] == "fallback"
         assert f"{own}-assignment" in answer.text and other not in answer.text
 
     monkeypatch.setattr(ai_client, "_send_request", working_ai)
     assert ask("alice", body("alice", RANKING)).json()["source"] == "fallback"  # the pause is not over yet
-    now[0] += ai_fallback.PAUSE_SECONDS
+    now[0] += 30
     # The same questions now get AI answers, so no backup answer was cached.
     assert [ask(name, body(name, RANKING)).json()["summary"] for name in ("alice", "bob")] == ["reply 1", "reply 2"]
 
     numbers = monitor.summary()
+    # Three failures start the pause, so the next two questions never reach the AI.
     assert numbers["ai_calls"] == {"error": 3, "paused": 2, "answered": 2}
     assert (numbers["answers"], numbers["backup_answers"], numbers["unavailable"]) == (7, 5, 0)
 
 
 def test_after_three_seconds_the_answer_is_local_and_a_late_reply_reaches_nobody(monkeypatch):
     monkeypatch.delenv("ASSISTANT_LLM_TIMEOUT_SECONDS", raising=False)
+    monitor.reset()
+    prompts = []
     is_stuck, release, late_reply_sent = threading.Event(), threading.Event(), threading.Event()
 
-    def only_the_first_alice_call_is_stuck(request, *, timeout):
+    def alice_is_stuck_until_release(request, *, timeout):
+        prompts.append(request.data.decode())
         text = "quick reply"
-        if "alice-history" in request.data.decode() and not release.is_set():
+        if "alice-history" in prompts[-1] and not release.is_set():
             is_stuck.set()
             release.wait(10)
             text = "late reply"
             late_reply_sent.set()
         return json.dumps({"candidates": [{"content": {"parts": [{"text": text}]}}]}).encode()
 
-    monkeypatch.setattr(ai_client, "_send_request", only_the_first_alice_call_is_stuck)
+    monkeypatch.setattr(ai_client, "_send_request", alice_is_stuck_until_release)
     with ThreadPoolExecutor(1) as pool:
         started = time.monotonic()
         stuck = pool.submit(ask, "alice", body("alice", CHAT))
         assert is_stuck.wait(2)
         assert ask("bob", body("bob", CHAT)).json()["summary"] == "quick reply"
-        assert not stuck.done()  # Bob did not wait for Alice
-        assert stuck.result().json()["source"] == "fallback"
+        assert time.monotonic() - started < 2  # Bob did not wait for Alice
+        answer = stuck.result()
+        assert answer.json()["source"] == "fallback" and "quick reply" not in answer.text
         assert 3 <= time.monotonic() - started < 4
 
     release.set()
     assert late_reply_sent.wait(5)
-    for name in ("bob", "alice"):
-        assert ask(name, body(name, CHAT)).json()["summary"] == "quick reply"
+    for own, other in (("bob", "alice"), ("alice", "bob")):
+        assert ask(own, body(own, CHAT)).json()["summary"] == "quick reply"
+        assert other not in prompts[-1]
+    assert monitor.summary()["ai_calls"] == {"timeout": 1, "answered": 3}

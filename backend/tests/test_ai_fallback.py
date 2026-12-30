@@ -168,6 +168,7 @@ def test_a_slow_call_keeps_its_slot_until_it_ends(monkeypatch):
     assert ai_fallback.breaker._failures == 1  # being busy is not a failure
     finish.set()
     assert ai_fallback._slots.acquire(timeout=5)
+    assert ai_fallback.breaker._failures == 1  # a late reply does not cancel the failure
 
 
 def test_log_has_no_question_or_key(caplog):

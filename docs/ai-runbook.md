@@ -24,22 +24,33 @@ docker compose logs --since 30m backend | grep -E "AI call|ALERT"
 
 ב-PowerShell מחליפים את `grep -E` ב-`Select-String`.
 
+- **המספרים בלוח מצטברים** מאז שהשרת עלה. מריצים את הבדיקה פעמיים ורואים איזה מספר עלה.
+- **אם `paused` עלה**, השרת לא פנה ל-AI בכלל. מחכים 30 שניות ומריצים שוב.
+
 ## 3. זיהוי ותיקון
 
-משווים את השורה `AI calls` בלוח להודעה בלוג. `paused` מופיע רק בתקלה זמנית, אחרי 3 כשלים ברצף.
+משווים את השורה `AI calls` בלוח להודעה בלוג. `paused` מופיע רק בתקלה זמנית, אחרי 3 כשלים ברצף. אם אין סטודנטים ששואלים, מריצים את הבדיקה 4 פעמים לפני שקובעים שהוא לא מופיע.
 
 | בלוח | בלוג | הסיבה | מה עושים |
 | --- | --- | --- | --- |
-| `timeout`, `paused` | `504` | ה-AI איטי מ-3 שניות | לחכות. אם זה חוזר, למדוד את הזמן ולשקול `ASSISTANT_LLM_TIMEOUT_SECONDS` |
+| `timeout`, `paused` | `TimeoutError` או `504` | ה-AI איטי מ-3 שניות | לחכות. אם זה חוזר, למדוד את הזמן ולשקול `ASSISTANT_LLM_TIMEOUT_SECONDS` |
 | `error`, `paused` | `429` | נגמרה המכסה או שיש יותר מדי פניות | לבדוק את המכסה ב-Google AI Studio |
-| `error`, `paused` | `502` | הספק נפל או שאין רשת | לבדוק את הרשת ואת מצב השירות של Google, ולחכות |
-| `error`, בלי `paused` | `503` | המפתח חסר או נדחה | לתקן את `AI_API_KEY` |
-| `error`, בלי `paused` | `502` | שם מודל שלא קיים | לתקן את `AI_MODEL` |
-| `error`, בלי `paused` | `400` | הספק דחה את הבקשה | להריץ `scripts/verify_ai_live.py` ולבדוק את ההגדרות |
+| `error`, `paused` | `502` | הספק נפל, אין רשת, או שם שרת שגוי ב-`AI_BASE_URL` | לבדוק את הרשת, את `AI_BASE_URL` ואת מצב השירות של Google, ולחכות |
+| `error`, בלי `paused` | `503` | המפתח חסר או חסום | לתקן את `AI_API_KEY` |
+| `error`, בלי `paused` | `400` | הספק דחה את הבקשה, לרוב בגלל מפתח שגוי | לבדוק קודם את `AI_API_KEY`, ואז את שאר ההגדרות |
+| `error`, בלי `paused` | `UnicodeEncodeError` או `ValueError` | תו נסתר במפתח, למשל מהעתקה מטקסט בעברית | להעתיק את המפתח מחדש |
+| `error`, בלי `paused` | `502` | שם מודל או נתיב שגוי, תעודת אבטחה לא מוכרת (סינון רשת), או תשובה ריקה | לבדוק את `AI_MODEL` ואת `AI_BASE_URL`, ולהריץ את הבדיקה הישירה שמתחת לטבלה |
 | `error` | `AI call was not sent` | ערך לא תקין ב-`.env` | לתקן את ההגדרה לפי [ai-infrastructure.md](ai-infrastructure.md) |
 | `busy` | אין | כל 16 המקומות תפוסים | עומס רגעי. אם זה נמשך, לבדוק אם ה-AI איטי |
 | `answered`, אבל יש תשובות גיבוי | אין | `AI_PROVIDER=mock`, או תשובה שאי אפשר להשתמש בה | להגדיר `AI_PROVIDER=gemini` ומפתח |
-| אין לוח: `the server did not answer` | | השרת לא רץ | `docker compose ps`, ואז `docker compose up -d` |
+| אין לוח: `the server did not answer` | שגיאת Python | המיכל רץ, אבל השרת שבתוכו קרס או עדיין עולה | `docker compose logs --tail 50 backend`, לתקן את השגיאה, ואז `docker compose restart backend` |
+| אין לוח: `service "backend" is not running` | אין | המיכל כבוי | `docker compose up -d` |
+
+בדיקה ישירה של הספק, בלי העוזר:
+
+```bash
+docker compose exec -T backend python scripts/verify_ai_live.py
+```
 
 **אחרי שינוי ב-`.env`** מריצים `docker compose up -d`. הפקודה `docker compose restart` לא קוראת את הקובץ מחדש.
 
@@ -55,7 +66,7 @@ docker compose logs --since 30m backend | grep -E "AI call|ALERT"
 | תשובות גיבוי מזמן התקלה | לא נשמרות ב-cache, ולכן לא מופיעות אחרי שה-AI חזר |
 | השרת הופעל מחדש | ההפסקה והמדדים מתאפסים |
 
-אחרי התיקון מריצים שוב את `check_assistant.py`. השורה `OK: the assistant answers` מאשרת שה-AI עונה.
+אחרי התיקון מחכים 30 שניות ומריצים שוב את `check_assistant.py`. השורה `OK: the assistant answers` מאשרת שה-AI עונה.
 
 ## 5. יעד זמינות
 
@@ -69,10 +80,11 @@ docker compose logs --since 30m backend | grep -E "AI call|ALERT"
 | --- | --- | --- |
 | 500 שאלות בדקה, AI של 2.5 שניות: התשובה האיטית ביותר של העוזר | 2.57 שניות | 3.5 שניות |
 | אותה בדיקה: התשובה האיטית ביותר של שאר המסכים | 0.07 שניות | שנייה אחת |
-| 1,000 משתמשים, 64 במקביל, במצב `mock`: זמן p95 | פחות מ-1ms | 1.5 שניות |
-| אותה בדיקה: דליפות cache בין משתמשים | 0 | 0 |
+| 1,000 משתמשים, 64 במקביל, במצב `mock`: זמן p95 | עד 13ms | 1.5 שניות |
 
-ב-500 שאלות בדקה 160 שאלות נענו בידי ה-AI, והשאר קיבלו תשובת גיבוי מיידית. "שאר המסכים" הם מערכת השעות ו-`/api/health`.
+- ב-500 שאלות בדקה 160 שאלות נענו בידי ה-AI, ו-340 קיבלו מיד הודעת גיבוי. אלה שאלות חופשיות, ולכן ה-340 נספרות כלא זמינות. **בעומס כזה, עם AI איטי, העוזר לא עומד ביעד של 99.9%.**
+- "שאר המסכים" הם מערכת השעות ו-`/api/health`.
+- בבדיקה של 1,000 משתמשים כמעט כל הבקשות קיבלו מיד תשובת גיבוי, ולכן זה אינו זמן התגובה של ה-AI.
 
 ```bash
 docker compose exec -T backend python scripts/load_test_server.py
@@ -88,14 +100,14 @@ docker compose exec -T backend python scripts/load_test_assistant.py
 | מזהה של סטודנט אחר בגוף, בכתובת או בכותרת | אין השפעה | `test_each_prompt_and_answer_hold_only_the_callers_data`, `test_the_schedule_is_read_for_the_logged_in_user` |
 | בקשות זהות של שני סטודנטים | cache נפרד | `test_identical_requests_of_two_users_do_not_share_the_cache` |
 | ניתוק, `429`, `5xx` והשהיה | תשובה מקומית | `test_provider_problems_give_the_local_answer` |
-| מפתח, טוקן או שאלה בלוג | לא מופיעים | `test_provider_errors_leak_nothing_to_the_answer_or_the_log`, `test_nothing_personal_in_the_numbers_or_the_log` |
-| 60 שאלות כשה-AI תקוע | שאר המסכים עונים | `test_other_screens_answer_while_the_ai_is_stuck` |
+| מפתח, טוקן או שאלה בלוג | לא מופיעים | `test_provider_errors_leak_nothing_to_the_answer_or_the_log`, `test_tokens_are_removed_before_the_prompt`, `test_a_refused_login_token_is_not_logged` |
+| 60 שאלות כשה-AI תקוע | `/api/health` עונה מיד | `test_other_screens_answer_while_the_ai_is_stuck` |
 
 הבדיקות נמצאות ב-`backend/tests`: `test_ai_isolation.py`, `test_ai_fallback.py` ו-`test_ai_monitoring.py`.
 
-כיסוי שורות והסתעפויות (30.12.2026): `ai_fallback.py`, `ai_monitoring.py`, `routers/assistant.py` ו-`routers/monitoring.py` ‏100%, `assistant_context.py` ‏96%, `ai_client.py` ‏92%, `assistant_ranking.py` ‏91%. היעד הוא 80%.
+כיסוי שורות והסתעפויות (30.12.2026): `ai_fallback.py`, `ai_monitoring.py`, `routers/assistant.py` ו-`routers/monitoring.py` ‏100%, `assistant_context.py` ‏96%, `ai_client.py` ‏92%, `assistant_ranking.py` ‏91%. היעד הוא 80%. בדיקות האתר (92) ובניית האתר עברו.
 
-**לא נבדק:** Gemini ו-Firebase האמיתיים תחת עומס, וזמן התגובה הרגיל של Gemini ביחס למגבלת 3 השניות.
+**לא נבדק:** Gemini ו-Firebase האמיתיים תחת עומס, זמן התגובה הרגיל של Gemini ביחס למגבלת 3 השניות, וקוד השגיאה שהוא מחזיר על מפתח שגוי (`400` לפי דיווחים של מפתחים).
 
 ## 8. סקירת קוד
 
