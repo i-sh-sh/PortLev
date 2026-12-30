@@ -1,6 +1,7 @@
-"""Study window calculation (AB#190), with sample lessons in the docs/schedule-api.md shape."""
+"""Study window calculation (AB#190, AB#192), with sample lessons in the docs/schedule-api.md shape."""
 import random
-from datetime import date
+from datetime import date, timedelta
+from timeit import repeat
 
 import pytest
 
@@ -100,3 +101,19 @@ def test_random_days_match_a_minute_by_minute_check():
             covered += range(first, last)
         assert len(covered) == len(set(covered))
         assert set(covered) == free
+
+
+def test_dense_week_is_correct_and_fast():
+    """AB#192: ten overlapping 10-minute lessons every half hour, all week (2,380 lessons)."""
+    lessons = [lesson(f"{hour:02d}:{half:02d}", f"{hour:02d}:{half + 10}", SUNDAY + timedelta(days=day))
+               for day in range(7) for hour in range(6, 23) for half in (0, 30) for _ in range(10)]
+
+    found = study_windows(lessons, SUNDAY, SATURDAY)
+    # 10 minutes of lesson + 15 of preparation leave 5 free minutes in every half hour.
+    assert len(found) == 5 * 29 + 10  # Sunday-Thursday until 22:30, Friday until 13:00
+    assert {w.minutes for w in found} == {5}
+    assert (found[0].start_time, found[0].end_time) == ("08:25", "08:30")
+
+    seconds = min(repeat(lambda: study_windows(lessons, SUNDAY, SATURDAY), number=1, repeat=5))
+    print(f"dense week: {seconds * 1000:.2f} ms")
+    assert seconds < 0.2

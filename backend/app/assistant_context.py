@@ -9,12 +9,23 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+import re
 from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 ALLOWED_STATUSES = frozenset({"submitted", "new", "draft", "reopened", "unknown"})
 DEFAULT_COURSE_NAME = "קורס ללא שם"
+
+# A Moodle token is 32 hex characters, alone or inside the Moodle app's login link.
+# It must have a letter other than b, so long decimal and binary numbers (0b101...) are kept.
+MOODLE_TOKEN = re.compile(r"moodlemobile://\S+|(?=[0-9b]*[ac-f])[0-9a-f]{32,}", re.IGNORECASE)
+
+
+def hide_moodle_tokens(text: str) -> str:
+    """Remove a Moodle token the student pasted, so it is never sent to the AI (AB#213)."""
+    return MOODLE_TOKEN.sub("[הוסר]", text)
+
 
 UrgencyLevel = Literal["critical", "urgent", "upcoming", "overdue", "no_due"]
 ResponseSource = Literal["ai", "fallback", "empty"]
@@ -28,6 +39,8 @@ class ChatTurn(BaseModel):
 
     role: Literal["user", "assistant"]
     text: str = Field(min_length=1, max_length=1000)
+
+    _hide_tokens = field_validator("text")(hide_moodle_tokens)
 
 
 class AssignmentInput(BaseModel):
@@ -98,7 +111,7 @@ class AssistantRecommendRequest(BaseModel):
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("יש להזין שאלה לא ריקה")
-        return cleaned
+        return hide_moodle_tokens(cleaned)
 
 
 class RecommendationItem(BaseModel):

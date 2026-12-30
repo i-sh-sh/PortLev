@@ -10,8 +10,8 @@ async function authHeaders() {
   return user ? { Authorization: `Bearer ${await user.getIdToken()}` } : {};
 }
 
-export async function apiGet(path) {
-  return sendRequest(`${API_URL}${path}`, { headers: await authHeaders() });
+export async function apiGet(path, signal) {
+  return sendRequest(`${API_URL}${path}`, { headers: await authHeaders(), signal });
 }
 
 export async function apiPost(path, body, signal) {

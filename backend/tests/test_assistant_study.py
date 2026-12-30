@@ -1,5 +1,6 @@
 """Tests for the study-time recommendation (AB#191)."""
 from datetime import datetime
+from timeit import repeat
 
 import pytest
 
@@ -8,6 +9,7 @@ from app.assistant_schedule import ScheduleQueryError, israel_tz
 from app.assistant_study import detect_study_query, recommend_study_time
 from app.schedule_models import LessonDefinition, OccurrenceException
 from app.schedule_store import ScheduleSnapshot, StoredLesson
+from app.schedule_service import ScheduleResult, expand_schedule_snapshot
 
 WEEK_QUESTION = "מתי כדאי לי ללמוד השבוע?"
 
@@ -42,7 +44,8 @@ def ask(lessons=(), assignments=(), question=WEEK_QUESTION, now=SUNDAY_MORNING, 
     return recommend_study_time(
         detect_study_query(question, now=now),
         build_assignment_context(user_uid="alice", request=request),
-        read_snapshot=lambda start, end: ScheduleSnapshot("v1", list(lessons), list(exceptions)),
+        read_schedule=lambda start, end: expand_schedule_snapshot(
+            ScheduleSnapshot("v1", list(lessons), list(exceptions)), start, end),
         now=now,
     )
 
@@ -61,6 +64,24 @@ def test_longest_window_is_matched_with_the_most_urgent_assignment():
     assert answer.study.duration_display == "6 שעות ו־15 דקות"
     assert [item.id for item in answer.recommendations] == [2]
     assert "תרגיל 2" in answer.summary and "יום שלישי" in answer.summary
+
+
+def test_dense_week_with_many_assignments_is_correct_and_fast():
+    """AB#192: the whole answer, from stored lessons to the window and the assignment."""
+    lessons = [lesson(f"2026-12-{day}", f"{hour:02d}:{half:02d}", f"{hour:02d}:{half + 10}")
+               for day in range(27, 32) for hour in range(8, 23) for half in (0, 30)
+               if day != 29 or hour < 16]
+    lessons.append(lesson("2027-01-01", "08:00", "13:00"))
+    assignments = [assignment(number, at("2027-01-20", "23:59")) for number in range(1, 200)]
+    assignments.append(assignment(200, at("2026-12-30", "23:59")))
+
+    answer = ask(lessons, assignments)
+    assert slot(answer) == ("2026-12-29", "15:55", "22:30")
+    assert [item.id for item in answer.recommendations] == [200]
+
+    seconds = min(repeat(lambda: ask(lessons, assignments), number=1, repeat=5))
+    print(f"full recommendation: {seconds * 1000:.2f} ms")
+    assert seconds < 0.2
 
 
 def test_equal_windows_choose_the_earlier_one():
@@ -133,6 +154,15 @@ def test_a_cancelled_lesson_frees_its_time():
     assert slot(ask(lessons, exceptions=[cancelled])) == ("2026-12-29", "08:00", "22:30")
 
 
+def test_empty_schedule_flag_uses_actual_occurrences_including_cancellations():
+    weekly = StoredLesson('weekly', LessonDefinition(
+        'Weekly', '09:00', '10:00', 'weekly', '2026-12-27', '2027-03-01'))
+    assert ask([weekly], question='מתי כדאי לי ללמוד היום?').schedule_is_empty is False
+    assert ask([weekly], question='מתי כדאי לי ללמוד היום?', exceptions=[
+        OccurrenceException('weekly', '2026-12-27', is_cancelled=True),
+    ]).schedule_is_empty is True
+
+
 def test_an_empty_schedule_is_reported():
     assert ask().schedule_is_empty is True
     assert ask(full_week()).schedule_is_empty is False
@@ -176,7 +206,7 @@ def test_storage_failure_is_an_error_and_not_a_free_week():
         recommend_study_time(
             detect_study_query(WEEK_QUESTION),
             build_assignment_context(user_uid="alice", request=request),
-            read_snapshot=broken,
+            read_schedule=broken,
         )
 
 
@@ -189,16 +219,12 @@ def test_the_route_reads_only_the_signed_in_students_schedule(monkeypatch):
 
     asked_for = []
 
-    class Store:
-        def __init__(self, db, uid):
-            asked_for.append(uid)
-
-        def read_snapshot(self, start, end):
-            return ScheduleSnapshot("v1", [], [])
+    def read_schedule(uid, start, end):
+        asked_for.append(uid)
+        return ScheduleResult(start, end, 'v1', [])
 
     monkeypatch.setattr(firebase, "verify_id_token", lambda token: firebase.User(uid=token, email=None, name=None))
-    monkeypatch.setattr(assistant, "get_db", lambda: None)
-    monkeypatch.setattr(assistant, "ScheduleStore", Store)
+    monkeypatch.setattr(assistant, "get_user_schedule", read_schedule)
     client = TestClient(app)
     body = {"question": "מתי כדאי לי ללמוד בשבוע הבא?", "uid": "bob"}
 

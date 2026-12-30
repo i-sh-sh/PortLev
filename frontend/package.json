@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --test tests/*.test.js",
+    "test:schedule:browser": "vite --config vite.schedule-tests.config.js",
     "build": "vite build",
     "preview": "vite preview"
   },

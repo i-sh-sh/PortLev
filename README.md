@@ -8,7 +8,7 @@
 | [Azure Boards](https://dev.azure.com/ishteinb/PortLev/_boards) | Epics, Features, User Stories, Tasks (ספרינטים 1–3) |
 | [Wiki](https://dev.azure.com/ishteinb/PortLev/_wiki/wikis/PortLev.wiki) | דף הבית, ייזום, אפיון ותרחישים, DoD, תפקידים, Planning, UML, Daily, Review ומסקנות |
 | [Dashboards](https://dev.azure.com/ishteinb/PortLev/_dashboards) | Overview ו־Sprints (כולל Burndown וגרפים לפי ספרינט) |
-| [חוזי מערכת (`docs/`)](docs/) | [firestore-schema.md](docs/firestore-schema.md) · [schedule-api.md](docs/schedule-api.md) · [ai-infrastructure.md](docs/ai-infrastructure.md) · [assistant-api.md](docs/assistant-api.md) |
+| [חוזי מערכת (`docs/`)](docs/) | [firestore-schema.md](docs/firestore-schema.md) · [schedule-api.md](docs/schedule-api.md) · [ai-infrastructure.md](docs/ai-infrastructure.md) · [ai-runbook.md](docs/ai-runbook.md) · [assistant-api.md](docs/assistant-api.md) · [study-windows.md](docs/study-windows.md) · [personal-schedule.md](docs/personal-schedule.md) |
 
 ---
 
@@ -18,7 +18,7 @@
 2. **סנכרון Moodle מאובטח (`#65`, `#66`, `#69`, `#71`, `#72`, `#74`, `#75`, `#144`, `#230`):** אימות טוקן בצד השרת בלבד, זיהוי אוטומטי של קורסי הסמסטר הפעיל, ייבוא מטלות וסטטוס הגשה, רענון ידני ואוטומטי, הסתרת מטלות אישית וניתוק חשבון.
 3. **לוח בקרה ומטלות (`#30–#32`, `#34–#36`, `#40`):** מוני מטלות בזמן אמת (פתוחות, דחופות, הוגשו), הדגשת דחיפות, חיפוש, סינון ומיון מתקדמים, ועריכה אישית של פרטי מטלה עם איפוס למודל.
 4. **מערכת שעות שבועית אינטראקטיבית (`#79`, `#80`, `#82–#89`):** לוח שבועי בשעון ישראל (`Asia/Jerusalem`), ציר שעות דינמי, הוספה/עריכה/מחיקה של שיעורים, חריגים למופעים ובדיקת חפיפות אטומית ב־Firestore (`409 Conflict`).
-5. **העוזר האקדמי החכם (`#273`, `#5`, `#7`, `#10`, `#190`):** תשתית AI משותפת בשרת (`Google Gemini 3.5 Flash Lite` + מצב `mock`), תעדוף מטלות דטרמיניסטי ללא הזיות (השרת הוא מקור האמת לעובדות ולתאריכים), מענה ממוקד לשאלות שיעורים וסדר יום, שאלות מהירות, ואיפוס שיחה עם `AbortController`.
+5. **העוזר האקדמי החכם (`#273`, `#5`, `#7`, `#8`, `#9`, `#10`):** תשתית AI משותפת בשרת (`Google Gemini 3.5 Flash Lite` + מצב `mock`), תעדוף מטלות דטרמיניסטי ללא הזיות (השרת הוא מקור האמת לעובדות ולתאריכים), מענה ממוקד לשאלות שיעורים וסדר יום לפי המערכת האישית העדכנית, המלצה מתי ללמוד לפי הזמן הפנוי הארוך והמטלה הדחופה (08:00–22:30, שישי עד 13:00, 15 דקות התארגנות אחרי שיעור), שאלות מהירות, ואיפוס שיחה עם `AbortController`.
 
 ---
 
@@ -76,6 +76,9 @@ docker compose up -d --build
 # בדיקות יחידה ואינטגרציה ב-Backend (pytest)
 docker compose exec -T backend pytest -q
 
+# מדידת חישוב חלונות הלימוד (יעד: פחות מ-200ms)
+docker compose exec -T backend pytest -s -k dense tests/test_study_windows.py tests/test_assistant_study.py
+
 # בדיקות יחידה ב-Frontend (Node test runner)
 docker compose exec -T frontend sh -c "node --test tests/*.test.js"
 
@@ -93,6 +96,12 @@ docker compose exec -T backend python scripts/load_test_assistant.py
 
 # בדיקת עשן ל-AI (טקסט + תמונה, ב-mock או מול Gemini לפי .env)
 docker compose exec -T backend python scripts/verify_ai_live.py
+
+# האם 500 שאלות בדקה לעוזר מאטות את שאר המסכים (AI מדומה, כדקה)
+docker compose exec -T backend python scripts/load_test_server.py
+
+# בדיקת זמינות של העוזר והמספרים שלו (פנייה אמיתית אחת ל-AI)
+docker compose exec -T backend python scripts/check_assistant.py
 ```
 
 > **הערה על בדיקות E2E (`e2e/`):** שירות ה־`e2e` ב־`docker-compose.yml` מבוסס על `mcr.microsoft.com/playwright`, מתחבר למערכת החיה (`frontend` + `backend` + Firebase), מריץ את כל 10 קבצי הבדיקה דרך תכנית ההרצה `e2e/run_all_tests.mjs`, ומנקה אוטומטית את כל חשבונות הבדיקה החד-פעמיים מ־Firebase Auth ומ־Firestore בסיום הריצה. דוחות ההרצה נשמרים תחת `e2e/test-results/` ו־`e2e/playwright-report/`.
@@ -113,16 +122,19 @@ PortLev/
 │   │   ├── moodle_token_store.py    # שמירה/מחיקה של חיבור Moodle למשתמש
 │   │   ├── schedule_models.py       # מודלים ואימותים למערכת השעות
 │   │   ├── schedule_store.py        # אחסון סדרות וחריגים ב-Firestore
+│   │   ├── schedule_service.py      # שליפה משותפת למערכת השבועית ולעוזר (AB#151)
 │   │   ├── schedule_conflicts.py    # מנוע זיהוי חפיפות שיעורים
 │   │   ├── schedule_cleanup.py      # ניקוי שיעורים שנמחקו
 │   │   ├── study_windows.py         # חישוב חלונות לימוד פנויים בין שיעורים
 │   │   ├── assistant_study.py       # המלצת זמן לימוד למטלה הדחופה (AB#191)
 │   │   ├── ai_client.py             # לקוח AI משותף (Gemini 3.5 Flash Lite + mock)
+│   │   ├── ai_fallback.py           # תשובת גיבוי כשה-AI איטי או נופל
+│   │   ├── ai_monitoring.py         # ספירת תשובות העוזר והתראה מתחת ל-99.9%
 │   │   ├── assistant_context.py     # חוזה DTO ובניית הקשר מבודד ללא סודות
-│   │   ├── assistant_ranking.py     # דירוג דטרמיניסטי, חסימת הזיות, cache ו-timeout
+│   │   ├── assistant_ranking.py     # דירוג דטרמיניסטי, חסימת הזיות ו-cache
 │   │   ├── assistant_schedule.py    # ניתוב שאלות שיעורים וסדר יום בשעון ישראל
-│   │   └── routers/                 # auth, moodle, moodle_preferences, moodle_overrides, schedule, assistant, dashboard
-│   ├── scripts/                     # verify_ai_live.py, load_test_assistant.py
+│   │   └── routers/                 # auth, moodle, moodle_preferences, moodle_overrides, schedule, assistant, dashboard, monitoring
+│   ├── scripts/                     # verify_ai_live.py, check_assistant.py, load_test_assistant.py, load_test_server.py
 │   └── tests/                       # חבילת בדיקות pytest
 ├── frontend/
 │   ├── src/

@@ -6,6 +6,7 @@ import {
   assistantErrorMessage,
   buildRecommendPayload,
   createAssistantController,
+  isBackupAnswer,
 } from '../src/lib/assistantState.js';
 
 const SNAPSHOT = {
@@ -130,6 +131,23 @@ test('cancelInFlight stops stale pre-sync request without showing an error', asy
   assert.equal(ctrl.getState().error, '');
 });
 
+test('a late reply from before a lesson edit is ignored and the next answer is shown (AB#195)', async () => {
+  const replies = [];
+  const ctrl = createAssistantController(() => new Promise(resolve => replies.push(resolve)));
+  const answer = room => ({ intent: 'schedule', lessons: [{ id: 'l1', room }] });
+
+  const beforeEdit = ctrl.ask('אילו שיעורים יש לי היום?', null);
+  ctrl.cancelInFlight(); // Assistant.svelte calls this when the student leaves to edit a lesson.
+  const afterEdit = ctrl.ask('אילו שיעורים יש לי היום?', null);
+  replies[1](answer('new room'));
+  assert.equal(await afterEdit, true);
+  replies[0](answer('old room'));
+  assert.equal(await beforeEdit, false);
+
+  const rooms = ctrl.getState().messages.filter(m => m.role === 'assistant').map(m => m.lessons[0].room);
+  assert.deepEqual(rooms, ['new room']);
+});
+
 test('schedule intent response stores lessons even without Moodle snapshot', async () => {
   const ctrl = createAssistantController(async payload => {
     assert.equal(payload.question, 'אילו שיעורים יש לי היום?');
@@ -200,4 +218,13 @@ test('a study time answer keeps the free window and the assignment (AB#191)', as
   assert.deepEqual(answer.study, study);
   assert.equal(answer.recommendations.length, 1);
   assert.equal(answer.scheduleIsEmpty, true);
+});
+
+test('only answers that should have used the AI are marked as backup (AB#214)', () => {
+  assert.equal(isBackupAnswer({ source: 'fallback', intent: 'assignments' }), true);
+  assert.equal(isBackupAnswer({ source: 'fallback', intent: 'chat' }), true);
+  assert.equal(isBackupAnswer({ source: 'ai', intent: 'chat' }), false);
+  assert.equal(isBackupAnswer({ source: 'empty', intent: 'assignments' }), false);
+  assert.equal(isBackupAnswer({ source: 'fallback', intent: 'schedule' }), false);
+  assert.equal(isBackupAnswer({ source: 'fallback', intent: 'study' }), false);
 });

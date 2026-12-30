@@ -32,6 +32,12 @@ export const URGENCY_META = {
   no_due: { label: 'ללא מועד', tone: 'neutral' },
 };
 
+// True when the AI did not answer and the server used its own rules (AB#214).
+// Schedule and study answers never use the AI, so they are not marked.
+export function isBackupAnswer(message) {
+  return message.source === 'fallback' && ['assignments', 'chat'].includes(message.intent);
+}
+
 export function buildRecommendPayload(question, snapshot, hiddenIds = [], maxItems = 5, history = []) {
   const cleaned = typeof question === 'string' ? question.trim() : '';
   const assignments = Array.isArray(snapshot?.assignments)

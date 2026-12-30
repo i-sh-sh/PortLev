@@ -61,14 +61,17 @@
     busy = true;
     error = '';
     conflicts = [];
+    let saved = false;
     try {
       if (lesson) {
         await apiPatch(`/api/schedule/lessons/${encodeURIComponent(lesson.id)}?scope=series`, changes);
       } else await apiPost('/api/schedule/lessons', { request_id: requestId, lessons: [newLesson] });
-      if (active && session.user?.uid === uid) onAdded();
+      saved = true;
+      if (active && session.user?.uid === uid) await onAdded();
     } catch (e) {
       if (active) {
-        if (e.code === 'schedule_conflict' && e.conflicts?.length) conflicts = e.conflicts;
+        if (saved) error = 'השיעור נשמר, אך טעינת המערכת המעודכנת נכשלה. נסו שוב.';
+        else if (e.code === 'schedule_conflict' && e.conflicts?.length) conflicts = e.conflicts;
         else error = [404, 409, 422].includes(e.status) ? e.message : 'לא ניתן לשמור את השיעור. נסו שוב.';
       }
     } finally { busy = false; }
@@ -77,11 +80,14 @@
     if (busy || !lesson || !confirmingDelete) return;
     busy = true;
     error = '';
+    let removed = false;
     try {
       await apiDelete(`/api/schedule/lessons/${encodeURIComponent(lesson.id)}?scope=series`);
-      if (active && session.user?.uid === uid) onAdded();
+      removed = true;
+      if (active && session.user?.uid === uid) await onAdded();
     } catch (e) {
-      if (active) error = e.status === 404 ? e.message : 'לא ניתן למחוק את השיעור. נסו שוב.';
+      if (active) error = removed ? 'השיעור נמחק, אך טעינת המערכת המעודכנת נכשלה. נסו שוב.'
+        : e.status === 404 ? e.message : 'לא ניתן למחוק את השיעור. נסו שוב.';
     } finally { busy = false; }
   }
 </script>

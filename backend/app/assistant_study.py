@@ -18,10 +18,9 @@ from app.assistant_ranking import rank_assignments
 from app.assistant_schedule import (
     HEBREW_WEEKDAYS,
     ScheduleQueryError,
-    expand_schedule_snapshot,
     israel_tz,
 )
-from app.schedule_store import ScheduleSnapshot
+from app.schedule_service import ScheduleResult
 from app.study_windows import study_windows
 
 SESSION_MINUTES = 180  # longest study session without a break
@@ -66,17 +65,17 @@ def recommend_study_time(
     query: StudyQuery,
     context: AssistantContext,
     *,
-    read_snapshot: Callable[[str, str], ScheduleSnapshot],
+    read_schedule: Callable[[date, date], ScheduleResult],
     now: datetime | None = None,
 ) -> AssistantRecommendResponse:
     """Recommend when to study and which assignment to work on."""
     try:
-        snapshot = read_snapshot(query.start_date.isoformat(), query.end_date.isoformat())
+        schedule = read_schedule(query.start_date, query.end_date)
+        current = _israel_now(now)
+        windows = _free_windows(schedule, query, current)
     except Exception as exc:
         raise ScheduleQueryError("לא ניתן לטעון את מערכת השעות כרגע. נסו שוב.") from exc
 
-    current = _israel_now(now)
-    windows = _free_windows(snapshot, query, current)
     assignment, due = _most_urgent(context, query, current)
 
     # Prefer time before the deadline; without any, still show the longest free time.
@@ -88,19 +87,18 @@ def recommend_study_time(
         summary=_summary(query, window, assignment, misses_deadline=bool(windows and not in_time)),
         recommendations=[assignment] if assignment else [],
         study=_slot(window) if window else None,
-        schedule_is_empty=not snapshot.lessons,
+        schedule_is_empty=not schedule.lessons,
         source="fallback" if window or assignment else "empty",
         data_version=context.data_version,
         total_open=len(context.assignments),
-        schedule_version=snapshot.schedule_version,
+        schedule_version=schedule.schedule_version,
     )
 
 
-def _free_windows(snapshot, query: StudyQuery, current: datetime) -> list[tuple[datetime, datetime]]:
+def _free_windows(schedule: ScheduleResult, query: StudyQuery, current: datetime) -> list[tuple[datetime, datetime]]:
     """Free windows that have not passed yet, as (start, end) in Israel time."""
-    lessons = expand_schedule_snapshot(snapshot, query.start_date, query.end_date)
     windows = []
-    for window in study_windows([lesson.model_dump() for lesson in lessons], query.start_date, query.end_date):
+    for window in study_windows(schedule.lessons, query.start_date, query.end_date):
         day = date.fromisoformat(window.date)
         start = max(datetime.combine(day, time.fromisoformat(window.start_time)), _round_up(current))
         windows.append((start, datetime.combine(day, time.fromisoformat(window.end_time))))

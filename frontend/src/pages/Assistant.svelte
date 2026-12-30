@@ -13,6 +13,7 @@
     QUICK_QUESTIONS,
     URGENCY_META,
     createAssistantController,
+    isBackupAnswer,
   } from '../lib/assistantState.js';
 
   const uid = session.user.uid;
@@ -164,6 +165,9 @@
           {:else}
             <article class="bubble bot">
               <p class="summary" class:chat-reply={msg.intent === 'chat'}>{msg.summary}</p>
+              {#if isBackupAnswer(msg)}
+                <span class="ai-tag backup"><Icon name="alert" size={12} /> תשובת גיבוי, ללא AI</span>
+              {/if}
               {#if msg.intent === 'chat'}
                 {#if msg.source === 'ai'}
                   <span class="ai-tag"><Icon name="sparkles" size={12} /> Gemini AI</span>
@@ -418,6 +422,7 @@
     padding: 2px 8px;
     border-radius: 999px;
   }
+  .ai-tag.backup { background: #fdf0db; color: #9a5b13; }
 
   .rec-list { list-style: none; display: grid; gap: 10px; padding: 0; margin: 0; }
   .rec-card {
