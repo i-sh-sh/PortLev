@@ -1,11 +1,14 @@
-"""One student's data never reaches another student, the AI, or the log by mistake (AB#213).
+"""One student's data never reaches another student, the AI, or the log by mistake (AB#213, AB#216).
 
 The tests go through the real route. Only the last step, sending to Gemini, is replaced,
 so `sent` holds exactly what would have left the server.
 """
+from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 import logging
+import threading
+import time
 import urllib.error
 
 from fastapi import HTTPException
@@ -14,6 +17,7 @@ from firebase_admin import auth
 import pytest
 
 from app import ai_client, ai_fallback, firebase
+from app.ai_monitoring import monitor
 from app.assistant_ranking import clear_recommendation_cache
 from app.main import app
 from app.routers import assistant
@@ -206,3 +210,59 @@ def test_a_refused_login_token_is_not_logged(monkeypatch, caplog):
         assert ask("secret-login", {"question": CHAT}).status_code == 401
     assert "Wrong number of segments" in caplog.text
     assert "secret-login" not in caplog.text
+
+
+# AB#216: the same isolation while the AI is failing.
+
+def test_two_students_through_an_outage_and_the_recovery(monkeypatch, sent):
+    def down(*args, **kwargs):
+        raise ai_client.AIClientError(502, "down", retryable=True)
+
+    working_ai, now = ai_client._send_request, [1000.0]
+    monkeypatch.setattr(ai_fallback.breaker, "_clock", lambda: now[0])
+    monitor.reset()
+
+    monkeypatch.setattr(ai_client, "_send_request", down)
+    for own, other in (("alice", "bob"), ("bob", "alice")) * 2:
+        answer = ask(own, body(own, RANKING))
+        assert answer.json()["source"] == "fallback"
+        assert f"{own}-assignment" in answer.text and other not in answer.text
+
+    monkeypatch.setattr(ai_client, "_send_request", working_ai)
+    assert ask("alice", body("alice", RANKING)).json()["source"] == "fallback"  # the pause is not over yet
+    now[0] += ai_fallback.PAUSE_SECONDS
+    # The same questions now get AI answers, so no backup answer was cached.
+    assert [ask(name, body(name, RANKING)).json()["summary"] for name in ("alice", "bob")] == ["reply 1", "reply 2"]
+
+    numbers = monitor.summary()
+    assert numbers["ai_calls"] == {"error": 3, "paused": 2, "answered": 2}
+    assert (numbers["answers"], numbers["backup_answers"], numbers["unavailable"]) == (7, 5, 0)
+
+
+def test_after_three_seconds_the_answer_is_local_and_a_late_reply_reaches_nobody(monkeypatch):
+    monkeypatch.delenv("ASSISTANT_LLM_TIMEOUT_SECONDS", raising=False)
+    is_stuck, release, late_reply_sent = threading.Event(), threading.Event(), threading.Event()
+
+    def only_the_first_alice_call_is_stuck(request, *, timeout):
+        text = "quick reply"
+        if "alice-history" in request.data.decode() and not release.is_set():
+            is_stuck.set()
+            release.wait(10)
+            text = "late reply"
+            late_reply_sent.set()
+        return json.dumps({"candidates": [{"content": {"parts": [{"text": text}]}}]}).encode()
+
+    monkeypatch.setattr(ai_client, "_send_request", only_the_first_alice_call_is_stuck)
+    with ThreadPoolExecutor(1) as pool:
+        started = time.monotonic()
+        stuck = pool.submit(ask, "alice", body("alice", CHAT))
+        assert is_stuck.wait(2)
+        assert ask("bob", body("bob", CHAT)).json()["summary"] == "quick reply"
+        assert not stuck.done()  # Bob did not wait for Alice
+        assert stuck.result().json()["source"] == "fallback"
+        assert 3 <= time.monotonic() - started < 4
+
+    release.set()
+    assert late_reply_sent.wait(5)
+    for name in ("bob", "alice"):
+        assert ask(name, body(name, CHAT)).json()["summary"] == "quick reply"
