@@ -87,6 +87,12 @@ docker compose exec -T backend python scripts/load_test_assistant.py
 
 # בדיקת עשן ל-AI (טקסט + תמונה, ב-mock או מול Gemini לפי .env)
 docker compose exec -T backend python scripts/verify_ai_live.py
+
+# האם 500 שאלות בדקה לעוזר מאטות את שאר המסכים (AI מדומה, כדקה)
+docker compose exec -T backend python scripts/load_test_server.py
+
+# בדיקת זמינות של העוזר והמספרים שלו (פנייה אמיתית אחת ל-AI)
+docker compose exec -T backend python scripts/check_assistant.py
 ```
 
 ---
@@ -112,11 +118,12 @@ PortLev/
 │   │   ├── assistant_study.py       # המלצת זמן לימוד למטלה הדחופה (AB#191)
 │   │   ├── ai_client.py             # לקוח AI משותף (Gemini 3.5 Flash Lite + mock)
 │   │   ├── ai_fallback.py           # תשובת גיבוי כשה-AI איטי או נופל
+│   │   ├── ai_monitoring.py         # ספירת תשובות העוזר והתראה מתחת ל-99.9%
 │   │   ├── assistant_context.py     # חוזה DTO ובניית הקשר מבודד ללא סודות
 │   │   ├── assistant_ranking.py     # דירוג דטרמיניסטי, חסימת הזיות ו-cache
 │   │   ├── assistant_schedule.py    # ניתוב שאלות שיעורים וסדר יום בשעון ישראל
-│   │   └── routers/                 # auth, moodle, moodle_preferences, moodle_overrides, schedule, assistant, dashboard
-│   ├── scripts/                     # verify_ai_live.py, load_test_assistant.py
+│   │   └── routers/                 # auth, moodle, moodle_preferences, moodle_overrides, schedule, assistant, dashboard, monitoring
+│   ├── scripts/                     # verify_ai_live.py, check_assistant.py, load_test_assistant.py, load_test_server.py
 │   └── tests/                       # חבילת בדיקות pytest
 ├── frontend/
 │   ├── src/

@@ -21,6 +21,7 @@ START, END = date(2026, 12, 27), date(2027, 1, 2)
 def personal_schedule(db, monkeypatch):
     monkeypatch.setattr(schedule_service, 'get_db', lambda: db)
     monkeypatch.setattr(assistant_schedule, 'israel_today', lambda now=None: date(2026, 12, 29))
+    monkeypatch.setattr('app.assistant_study._israel_now', lambda now=None: datetime(2026, 12, 29, 8))
     # Keep maintenance separate from the shared read, as in production.
     monkeypatch.setattr(schedule, 'run_schedule_cleanup', lambda *args: None)
     snapshot = sample_snapshot()
@@ -98,8 +99,7 @@ def test_edit_and_delete_are_visible_to_all_readers_without_stale_versions(perso
     assert comparable(after_delete['lessons']) == comparable(weekly().json()['lessons'])
 
 
-def test_study_recommendation_uses_shared_occurrences_and_refreshes_after_an_edit(personal_schedule, monkeypatch):
-    monkeypatch.setattr('app.assistant_study._israel_now', lambda now=None: datetime(2026, 12, 29, 8))
+def test_study_recommendation_uses_shared_occurrences_and_refreshes_after_an_edit(personal_schedule):
     before = ask(question='מתי כדאי לי ללמוד היום?').json()
     # l4 is cancelled: its original 16:00 lesson must not split the free window.
     assert before['intent'] == 'study'

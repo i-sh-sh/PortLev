@@ -11,6 +11,7 @@ import threading
 import time
 
 from app import ai_client
+from app.ai_monitoring import monitor
 
 log = logging.getLogger("uvicorn.error")
 
@@ -71,9 +72,11 @@ def ask_ai(
 ) -> ai_client.AIResponse | None:
     """Call the AI once, for a limited time. None means: use the local answer."""
     if not _slots.acquire(blocking=False):
+        monitor.record_ai_call("busy")
         return None  # too many AI calls right now
     if not breaker.allows_call():
         _slots.release()
+        monitor.record_ai_call("paused")
         return None
 
     # The call runs in its own thread, so the limit covers all of it, including a reply
@@ -85,6 +88,7 @@ def ask_ai(
         call = _pool.submit(generate_fn, *args, settings=settings, **kwargs)
     except Exception as exc:
         _slots.release()
+        monitor.record_ai_call("error")
         log.warning("AI call was not sent: %s", type(exc).__name__)
         return None
     # A slow call keeps its slot until it really ends.
@@ -98,9 +102,12 @@ def ask_ai(
             breaker.record_failure()
         else:
             breaker.reset()
+        timed_out = isinstance(exc, TimeoutError) or getattr(exc, "status_code", None) == 504
+        monitor.record_ai_call("timeout" if timed_out else "error")
         # Never log the question or the reply, only the kind of failure.
         log.warning("AI call failed, using the local answer: %s %s",
                     type(exc).__name__, getattr(exc, "status_code", ""))
         return None
     breaker.reset()
+    monitor.record_ai_call("answered")
     return reply
