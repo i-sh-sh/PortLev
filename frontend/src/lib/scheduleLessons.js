@@ -1,4 +1,4 @@
-import { SCHEDULE_HOUR_HEIGHT } from './scheduleDates.js';
+import { SCHEDULE_HOUR_HEIGHT, getScheduleEndHour } from './scheduleDates.js';
 
 // Calendar dates and positions use Israel's local date and minute precision.
 export function currentSunday(now = new Date()) {
@@ -55,5 +55,16 @@ export function layoutLessons(lessons = []) {
     }
     finishGroup();
   }
-  return placed;
+  return placed.map(item => {
+    const start = minutes(item.lesson.start_time);
+    const horizontalOverlap = other => item.column / item.columns < (other.column + 1) / other.columns
+      && other.column / other.columns < (item.column + 1) / item.columns;
+    const nextStart = Math.min(getScheduleEndHour(lessons) * 60, ...placed
+      .filter(other => other !== item && other.lesson.date === item.lesson.date
+        && minutes(other.lesson.start_time) > start && horizontalOverlap(other))
+      .map(other => minutes(other.lesson.start_time)));
+    // Compact cards have similar sizes; never cover the next lesson's clickable card.
+    const available = (nextStart - start) / 60 * SCHEDULE_HOUR_HEIGHT - 4;
+    return { ...item, cardHeight: Math.max(0.5, Math.min(96, Math.max(80, item.position.height), available)) };
+  });
 }

@@ -9,7 +9,7 @@ test('week starts on Sunday using the calendar date in Israel', () => {
 test('fractional hours have the correct grid position and duration', () => {
   const lesson = { date: '2026-12-27', start_time: '09:30', end_time: '11:15' };
   assert.equal(lessonDay(lesson), 0);
-  assert.deepEqual(blockPosition(lesson), { hour: 9, top: 42, height: 136 });
+  assert.deepEqual(blockPosition(lesson), { hour: 9, top: 34, height: 108 });
   assert.equal(blockPosition({ start_time: '00:00', end_time: '00:01' }).height, 2);
 });
 
@@ -88,4 +88,19 @@ test('generated schedules never put simultaneous lessons in the same visual colu
       }
     }
   }
+});
+
+test('cards stay compact and similar while the duration marker preserves real time', () => {
+  const result = layoutLessons([lesson('short', '13:45', '14:30'), lesson('long', '16:30', '19:45')]);
+  assert.equal(result[0].cardHeight, 80);
+  assert.equal(result[1].cardHeight, 96);
+  assert.ok(result[1].position.height > result[1].cardHeight * 2);
+});
+
+test('a compact card never covers a following card, even at a column group boundary', () => {
+  const result = layoutLessons([lesson('short', '09:00', '09:15'), lesson('next', '09:20', '10:30'),
+    lesson('other', '09:20', '10:00')]);
+  assert.ok(result[0].cardHeight <= 20 / 60 * 64 - 4);
+  const late = layoutLessons([lesson('late', '23:55', '23:59')])[0];
+  assert.ok(late.cardHeight <= 5 / 60 * 64 - 4);
 });

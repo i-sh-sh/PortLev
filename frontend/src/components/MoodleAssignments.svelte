@@ -7,7 +7,8 @@
   import AssignmentFilters from './AssignmentFilters.svelte';
   import { session } from '../lib/session.svelte.js';
   import { loadMoodle, saveMoodle, isSubmitted } from '../lib/moodleData.js';
-  import { apiGet, apiPost } from '../lib/api.js';
+  import { apiPost } from '../lib/api.js';
+  import { portalData, loadPortalData, savePortalData } from '../lib/portalData.svelte.js';
   import { loadHiddenIds, cacheHiddenIds, hasHiddenCache, splitByHidden } from '../lib/moodleHidden.js';
   import { assignmentStats } from '../lib/assignmentStats.js';
   import {
@@ -23,20 +24,28 @@
   let now = $state(new Date());
   let snapshot = $state(loadMoodle(uid));
 
-  let overrides = $state({});
-  let overridesReady = $state(false);
+  let overrides = $state(portalData.resources.overrides?.data?.overrides ?? {});
+  let overridesReady = $state(portalData.resources.overrides?.ready ?? false);
   let overridesBusy = $state(false);
   let overridesError = $state('');
   let editing = $state(null);
   const OVERRIDES_URL = '/api/moodle/preferences/overrides';
 
-  async function refreshOverrides() {
+  async function refreshOverrides(force = false) {
     if (overridesBusy) return;
+    const cached = portalData.resources.overrides;
+    if (!force && cached?.ready) {
+      overrides = cached.data.overrides;
+      overridesReady = true;
+      onOverridesChange(overrides);
+      return;
+    }
     overridesBusy = true;
     overridesError = '';
     try {
-      const result = await apiGet(OVERRIDES_URL);
+      const result = await loadPortalData(uid, 'overrides', OVERRIDES_URL, force);
       if (!mounted || session.user?.uid !== uid) return;
+      if (!result) return;
       overrides = result.overrides;
       overridesReady = true;
       onOverridesChange(overrides);
@@ -52,6 +61,7 @@
     if (Object.keys(fields).length) next[String(id)] = fields;
     else delete next[String(id)];
     overrides = next;
+    savePortalData(uid, 'overrides', { overrides: next });
     onOverridesChange(next);
     editing = null;
   }
@@ -92,8 +102,8 @@
 
   // Hidden assignments are saved on the server (אוראל, #231). The browser copy is shown first,
   // so only a first visit has to wait for the server.
-  let hiddenIds = $state.raw(loadHiddenIds(uid));
-  let hiddenReady = $state(hasHiddenCache(uid));
+  let hiddenIds = $state.raw(portalData.resources.hidden?.data?.hidden_ids ?? loadHiddenIds(uid));
+  let hiddenReady = $state(portalData.resources.hidden?.ready || hasHiddenCache(uid));
   let hiddenBusy = $state(false);
   let hiddenError = $state('');
   let mounted = false;
@@ -114,7 +124,9 @@
     try {
       const result = await request();
       if (!mounted || session.user?.uid !== uid) return;
+      if (!result) return;
       hiddenIds = result.hidden_ids;
+      savePortalData(uid, 'hidden', { hidden_ids: hiddenIds });
       cacheHiddenIds(uid, hiddenIds);
       hiddenReady = true;
       onHiddenChange(hiddenIds);
@@ -125,7 +137,17 @@
     }
   }
   const HIDDEN_URL = '/api/moodle/preferences/hidden';
-  const refreshHidden = () => syncHidden(() => apiGet(HIDDEN_URL), 'לטעון');
+  function refreshHidden(force = false) {
+    const cached = portalData.resources.hidden;
+    if (!force && cached?.ready) {
+      hiddenIds = cached.data.hidden_ids;
+      hiddenReady = true;
+      cacheHiddenIds(uid, hiddenIds);
+      onHiddenChange(hiddenIds);
+      return;
+    }
+    return syncHidden(() => loadPortalData(uid, 'hidden', HIDDEN_URL, force), 'לטעון');
+  }
   const setHidden = (a, hidden) => syncHidden(() => apiPost(HIDDEN_URL, { assignment_id: a.id, hidden }), 'לשמור');
   const restoreAll = list => syncHidden(() => apiPost(`${HIDDEN_URL}/restore`, { assignment_ids: list.map(a => a.id) }), 'לשמור');
 
@@ -276,8 +298,8 @@
       <p>{stats.urgent} דחופות · {stats.open} פתוחות בסך הכול</p>
     {/if}
     {#if updated}<p class="quiet">עודכן לאחרונה: {updated}</p>{/if}
-    {#if hiddenError}<p role="alert">{hiddenError} <button type="button" class="retry" disabled={hiddenBusy} onclick={refreshHidden}>נסה שוב</button></p>{/if}
-    {#if overridesError}<p role="alert">{overridesError} <button type="button" class="retry" disabled={overridesBusy} onclick={refreshOverrides}>נסה שוב</button></p>{/if}
+    {#if hiddenError}<p role="alert">{hiddenError} <button type="button" class="retry" disabled={hiddenBusy} onclick={() => refreshHidden(true)}>נסה שוב</button></p>{/if}
+    {#if overridesError}<p role="alert">{overridesError} <button type="button" class="retry" disabled={overridesBusy} onclick={() => refreshOverrides(true)}>נסה שוב</button></p>{/if}
     {#if overridesReady && overridesBusy}<p class="quiet" role="status">מעדכן עריכות אישיות…</p>{/if}
     {#if !overridesReady}
       <p role="status">{overridesBusy ? 'טוען עריכות אישיות…' : 'יש לטעון את העריכות האישיות כדי להציג את המטלות.'}</p>
